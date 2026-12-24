@@ -4,7 +4,12 @@
   "name": "Desktop Dog",
   "version": "1.0.0",
   "author": "mojeska",
-  "description": "A little dog that lives on the bottom edge of the screen. Click to pet, drag to pick up, double-click to throw a ball.",
-  "kinds": ["service"],
-  "entryPoints": { "service": "Service.qml" }
+  "description": "A little pixel-art Brittany that lives on the bottom edge of your screen. Pet it, pick it up, throw it a ball; it does tricks and barks at notifications.",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Service.qml"
+  },
+  "license": "MIT"
 }

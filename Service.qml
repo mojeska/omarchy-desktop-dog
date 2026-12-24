@@ -6,6 +6,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import "Brain.js" as Brain
 import "Frames.js" as Frames
 
@@ -223,7 +224,7 @@ Item {
           y: root.frame.tag ? root.frame.tag[1] * Brain.SCALE : 0
           width: 2 * Brain.SCALE
           height: 2 * Brain.SCALE
-          color: Color.accent
+          color: Commons.Color.accent
         }
       }
 

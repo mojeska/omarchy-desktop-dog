@@ -1,29 +1,60 @@
 # Desktop Dog
 
-A little Brittany that lives on the bottom edge of the screen, as an Omarchy shell plugin.
+![A pixel-art Brittany walking, barking, jumping and rolling](preview.gif)
 
-- **Click** to pet, **drag** to pick up, **double-click** to throw a ball.
-- **Super + Alt + D** sends it away or calls it back, to whichever screen you're on.
-- **Notifications** get two barks, unless Do Not Disturb is on, a window is fullscreen, or the
-  dog is asleep or busy. Several at once get one answer. Change it under Omarchy menu > Trigger >
-  Toggle > Dog Barking, or with `omarchy-shell desktop-dog barking on|silent|off`.
+A little Brittany that lives on the bottom edge of your screen, as a plugin for the Omarchy shell.
+It wanders, sits, sniffs and scratches, naps when you're away, and hides when a window is fullscreen.
+Clicks pass through everywhere except on the dog.
+
+## Install
+
+    omarchy plugin add https://github.com/mojeska/omarchy-desktop-dog.git --enable
+
+## Play
+
+- **Click** to pet it, **drag** to pick it up, **double-click** to throw a ball.
 - **Tricks:** now and then it plays dead, stands on its hind legs, chases its tail, jumps, or runs
   and trips into a roll. Ask for one with `omarchy-shell desktop-dog trick dead|beg|spin|dash|jump`.
-- From a terminal: `omarchy-shell desktop-dog toggle|call|away|pet|fetch|bark|status`
+- **Notifications** get two barks. Change it with `omarchy-shell desktop-dog barking on|silent|off`.
+  It keeps quiet for notifications held back by Do Not Disturb, and while it's asleep or busy.
+- Everything else: `omarchy-shell desktop-dog toggle|call|away|pet|fetch|bark|status`
 
-The bark is `assets/bark.wav` (made by `tools/make_bark.py`); replace it with any short WAV you like.
+There is one dog. Calling it brings it to the screen you're on.
 
-Install on another machine: copy this folder, then
+## Optional extras
 
-    ln -s "$PWD" ~/.config/omarchy/plugins/desktop-dog
-    omarchy plugin enable io.github.mojeska.desktop-dog
+The plugin never edits your configuration. If you'd like these, add them yourself.
 
-and add the hotkey to `~/.config/hypr/bindings.lua`:
+A hotkey to send it away or call it back, in `~/.config/hypr/bindings.lua`:
 
     o.bind("SUPER + ALT + D", "Desktop dog", "omarchy-shell desktop-dog toggle")
 
-`Brain.js` is the behaviour (`node --test tests/`), `Service.qml` draws it, and
-`tools/make_sprites.py` draws the art (`make_sprites.py sheet.png` also writes a contact sheet).
+A barking switch under Trigger > Toggle, in `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
 
-After editing, `omarchy-shell shell reloadPlugins` may keep running cached code. Restart the shell, or
-rename the link in `~/.config/omarchy/plugins` and then reload.
+    "trigger.toggle.dog-barking": {"icon":"󰩃","label":"Dog Barking"},
+    "trigger.toggle.dog-barking.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isBarking) == on ]]","action":"omarchy-shell desktop-dog barking on"},
+    "trigger.toggle.dog-barking.silent": {"icon":"󰩃","label":"Silent","checked":"[[ $(omarchy-shell desktop-dog isBarking) == silent ]]","action":"omarchy-shell desktop-dog barking silent"},
+    "trigger.toggle.dog-barking.off": {"icon":"󰩃","label":"Off","checked":"[[ $(omarchy-shell desktop-dog isBarking) == off ]]","action":"omarchy-shell desktop-dog barking off"},
+
+## Remove
+
+    omarchy plugin remove io.github.mojeska.desktop-dog
+    rm -f ~/.local/state/omarchy/settings/desktop-dog-barking
+
+Then take out any of the optional extras you added.
+
+## Good to know
+
+- **Needs** nothing beyond Omarchy. The bark plays through `pw-play`, which is part of PipeWire.
+- **Privacy:** no network access. To notice notifications it watches the shell's own
+  `~/.local/state/omarchy/notifications/live.json`, and uses only the time each one arrived.
+  That file isn't a public interface, so an Omarchy update could stop the barking until this is updated.
+- **Your own bark:** replace `assets/bark.wav` with any short WAV.
+
+## Development
+
+`Brain.js` is the behaviour (`node --test tests/`) and `Service.qml` draws it. The art and sound are
+generated: `tools/make_sprites.py` and `tools/make_preview.py` need Pillow, `tools/make_bark.py` needs
+only Python. After an edit, restart the shell if `omarchy-shell shell reloadPlugins` keeps running old code.
+
+MIT licensed.
