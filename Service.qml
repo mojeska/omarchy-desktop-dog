@@ -96,7 +96,24 @@ Item {
   Timer { id: quiet; interval: 8000 }
 
   function env() {
-    return { width: win.width, height: win.height, away: idle.isIdle, still: Style.reduceMotion, ledge: dock.ledge }
+    return { width: win.width, height: win.height, away: idle.isIdle, still: Style.reduceMotion, ledge: dock.ledge, gaze: gaze() }
+  }
+
+  // What there is to look at: the pointer while it moves nearby, or the window
+  // being typed in. Which keys are pressed, or where in the window, is unknown.
+  function gaze() {
+    if (!watching || !dog || !homeScreen) return null
+    var now = Date.now()
+    if (pointer.at && pointer.moving(now)) {
+      var x = pointer.at.x - homeScreen.x, y = pointer.at.y - homeScreen.y
+      if (x < 0 || y < 0 || x > win.width || y > win.height) return null
+      return Math.hypot(x - dog.x - Brain.DW / 2, y - dog.y) < 700 ? { x: x, y: y, typing: false } : null
+    }
+    var w = Hyprland.activeToplevel
+    if (!pointer.typing(now) || !w || w.monitor !== Hyprland.monitorFor(homeScreen)) return null
+    var box = w.lastIpcObject || {}
+    var middle = box.at && box.size ? box.at[0] + box.size[0] / 2 - homeScreen.x : win.width / 2
+    return { x: middle, y: win.height / 2, typing: true }
   }
 
   function show() {
@@ -116,7 +133,9 @@ Item {
     }
     ballOut = !!b
     hearts = dog.hearts
+    curious = dog.mode === "watch" || (dog.bored <= 0 && (dog.mode === "sit" || dog.mode === "stand"))
     clock.interval = Brain.interval(dog, env())
+    following = dog.mode === "watch" && clock.interval === 100
   }
 
   function tick() {
@@ -160,7 +179,7 @@ Item {
     onTriggered: root.tick()
   }
 
-  // Whether it hops on the dock. Off, nothing keeps an eye on the pointer.
+  // Whether it hops on the dock.
   property bool docking: true
 
   function setDocking(value) {
@@ -178,12 +197,48 @@ Item {
     onLoaded: root.docking = text().trim() !== "off"
   }
 
+  // Whether it looks at the pointer and at typing.
+  property bool watching: true
+  // In the mood to, so there is a point in asking where the pointer is.
+  property bool curious: false
+  // Watching the pointer move, which needs quicker looks than typing does.
+  property bool following: false
+
+  function setWatching(value) {
+    if (value !== "on" && value !== "off") return "Use on or off"
+    watching = value === "on"
+    // Switched on, it is interested right away.
+    if (dog) { dog.bored = 0; dog.watched = 0 }
+    show()
+    savedWatching.setText(value + "\n")
+    return value
+  }
+
+  FileView {
+    id: savedWatching
+    path: root.omarchyState + "/settings/desktop-dog-watching"
+    blockLoading: true
+    printErrors: false
+    onLoaded: root.watching = text().trim() !== "off"
+  }
+
+  Pointer {
+    id: pointer
+    active: clock.running && !idle.isIdle && (dock.wantsPointer || (root.watching && root.curious))
+    every: root.following ? 100 : 200
+  }
+  Connections {
+    target: Hyprland
+    function onActiveToplevelChanged() { if (root.watching) Hyprland.refreshToplevels() }
+  }
+
   DockWatch {
     id: dock
     enabled: root.docking
     screen: root.homeScreen
     active: clock.running && !idle.isIdle
     pointerTaken: hand.containsMouse
+    pointerAt: pointer.at
     onLedgeChanged: if (clock.running) Qt.callLater(root.tick)
   }
 
@@ -213,9 +268,12 @@ Item {
     function isBarking(): string { return root.barking }
     function docking(value: string): string { return root.setDocking(value) }
     function isDocking(): string { return root.docking ? "on" : "off" }
+    function watching(value: string): string { return root.setWatching(value) }
+    function isWatching(): string { return root.watching ? "on" : "off" }
     function status(): string {
       return JSON.stringify({ here: root.here, covered: root.covered, mode: root.dog ? root.dog.mode : null,
-        x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle, pointer: hand.containsMouse, docking: root.docking, dock: dock.ledge })
+        x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle, pointer: hand.containsMouse, docking: root.docking, dock: dock.ledge,
+        watching: root.watching, gaze: root.gaze(), polling: pointer.active && pointer.busy, facing: root.faceLeft ? "left" : "right", tilt: root.dog ? root.dog.tilt : 0 })
     }
   }
 

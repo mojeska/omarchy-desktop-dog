@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
 import qs.Commons
 
 // Where the Omarchy dock's top edge is while it is out along the bottom of a
@@ -12,7 +11,7 @@ Item {
   id: root
 
   property var screen: null
-  // Off when nobody is looking, so nothing is polled. `enabled` turns it off for good.
+  // Off when nobody is looking. `enabled` turns it off for good.
   property bool active: true
   // The dog takes the pointer from the dock, which then counts as not reached for.
   property bool pointerTaken: false
@@ -75,26 +74,17 @@ Item {
   readonly property real dockTop: screen ? screen.height - slot - gap + (occupied ? inset - Style.spacing.sm : inset) : 0
   readonly property var ledge: out ? ({ x0: x0, x1: x1, y: dockTop }) : null
 
-  function look(text) {
-    var at = parsed(text)
-    if (typeof at.x !== "number" || typeof at.y !== "number" || !screen) return
-    var x = at.x - screen.x, up = screen.height - (at.y - screen.y)
+  // Only a dock that hides needs the pointer watched.
+  readonly property bool wantsPointer: active && atBottom && hides
+  onWantsPointerChanged: if (!wantsPointer) reached = false
+  property var pointerAt: null
+  onPointerAtChanged: look()
+  onPointerTakenChanged: look()
+
+  function look() {
+    if (!pointerAt || !screen || !wantsPointer) return
+    var x = pointerAt.x - screen.x, up = screen.height - (pointerAt.y - screen.y)
     var depth = reached ? gap + slot + margin : (gap + Style.spacing.xxs) * 2
     reached = !pointerTaken && up >= 0 && up <= depth && x >= dockLeft - margin && x <= dockLeft + dockWidth + margin
-  }
-
-  // Hyprland closes the connection after each answer.
-  Socket {
-    id: ask
-    path: Hyprland.requestSocketPath
-    parser: SplitParser { splitMarker: ""; onRead: function(data) { root.look(data) } }
-    onConnectedChanged: if (connected) { write("j/cursorpos"); flush() }
-  }
-  Timer {
-    interval: 200
-    repeat: true
-    running: root.active && root.atBottom && root.hides
-    onTriggered: { ask.connected = false; ask.connected = true }
-    onRunningChanged: if (!running) root.reached = false
   }
 }

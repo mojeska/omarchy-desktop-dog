@@ -172,3 +172,46 @@ test("sits facing either way", () => {
   run(d, env(), 4 * 3600, rng(5), d => { if (d.mode === "sit" && was !== "sit") n[d.dir]++; was = d.mode })
   assert.ok(Math.min(n[-1], n[1]) > 0.35 * (n[-1] + n[1]), JSON.stringify(n))
 })
+// Watching: env.gaze is what there is to look at, if anything.
+const gaze = (x, y, typing) => env({ gaze: { x, y, typing: !!typing } })
+const sitting = (x) => { const d = B.create(env()); d.x = x; d.left = 100; return d }
+test("watches the pointer: turns to it, and looks up, level and down", () => {
+  const d = sitting(600)
+  for (const [x, y, dir, tilt] of [[900, 740, 1, 0], [300, 740, -1, 0], [900, 500, 1, 1], [660, 200, 1, 2], [300, 795, -1, -1]]) {
+    run(d, gaze(x, y), 0.5, rng(1)); assert.equal(d.mode, "watch"); assert.deepEqual([d.dir, d.tilt], [dir, tilt], x + "," + y)
+  }
+})
+test("doesn't dither when the pointer is right above", () => {
+  const d = sitting(600); let turns = 0, was = 0
+  for (let i = 0; i < 60; i++) { B.step(d, 0.1, gaze(646 + (i % 2 ? 15 : -15), 300), rng(1)); if (was && d.dir !== was) turns++; was = d.dir }
+  assert.ok(turns <= 1, "turns " + turns)
+})
+test("typing: sits, looks up at the window, moves its head", () => {
+  const d = sitting(200); d.mode = "stand"; const tilts = new Set()
+  run(d, gaze(640, 300, true), 8, rng(1), d => { if (d.mode === "watch") tilts.add(d.tilt) })
+  assert.equal(d.mode, "watch"); assert.equal(d.posture, "sit"); assert.ok(tilts.size >= 2); assert.ok(!tilts.has(-1)); assert.equal(d.dir, 1)
+})
+test("loses interest once it stops, and gets bored if it doesn't", () => {
+  const d = sitting(600); run(d, gaze(900, 500), 2, rng(1)); run(d, env(), 5, rng(1)); assert.notEqual(d.mode, "watch")
+  const e = B.create(env()), r = rng(4); let watched = 0, total = 0, was = "", spells = 0
+  for (let t = 0; t < 7200;) { const v = gaze(900, 300, true), dt = B.interval(e, v) / 1000; if (e.mode === "watch") { watched += dt; if (was !== "watch") spells++ } was = e.mode; B.step(e, dt, v, r); t += dt; total += dt }
+  assert.ok(spells > 20, "spells " + spells); assert.ok(watched / total > 0.1 && watched / total < 0.45, "share " + watched / total)
+})
+test("only watches at rest: not mid-trick, asleep, away, held or with animations off", () => {
+  for (const m of ["dead", "beg", "spin", "jump", "bark", "happy", "yawn"]) { const d = sitting(600); d.mode = m; d.left = 2; B.step(d, 0.1, gaze(900, 300), rng(1)); assert.equal(d.mode, m) }
+  const h = sitting(600); B.grab(h); B.step(h, 0.1, gaze(900, 300), rng(1)); assert.equal(h.mode, "held")
+  for (const o of [{ away: true }, { still: true }]) { const d = sitting(600); run(d, Object.assign(gaze(900, 300), o), 5, rng(1)); assert.notEqual(d.mode, "watch") }
+})
+test("petting, tricks, fetch and the dock still work while it watches", () => {
+  const w = () => { const d = sitting(600); run(d, gaze(900, 300), 0.5, rng(1)); assert.equal(d.mode, "watch"); return d }
+  let d = w(); B.pet(d); assert.equal(d.mode, "happy"); d = w(); assert.ok(B.trick(d, "jump", env(), rng(1))); d = w(); B.throwBall(d, env(), rng(1)); assert.ok(d.ball); d = w(); assert.ok(B.bark(d, env()))
+  d = w(); run(d, Object.assign(gaze(900, 300), { ledge: dock }), 1, rng(1)); assert.equal(d.y, top); assert.equal(d.mode, "watch")
+})
+test("every watching pose exists", () => {
+  const c = vm.createContext({}); vm.runInContext(fs.readFileSync(__dirname + "/../Frames.js", "utf8").replace(".pragma library", ""), c)
+  for (const posture of ["sit", "stand"]) for (const tilt of [-1, 0, 1, 2]) for (const age of [0, 4.9]) { const p = B.pose({ mode: "watch", posture, tilt, age, left: 1 }); assert.ok(c.ANIMS[p.anim] && c.ANIMS[p.anim][p.frame], JSON.stringify(p)) }
+})
+test("only a moving pointer needs quick looks", () => {
+  const d = sitting(600); run(d, gaze(900, 300), 0.5, rng(1))
+  assert.equal(B.interval(d, gaze(900, 300)), 100); assert.equal(B.interval(d, gaze(900, 300, true)), 250); assert.equal(B.interval(d, env()), 250)
+})

@@ -77,8 +77,38 @@ def haunch(f, box, a, b):
                 f.d.point((x, y), fill=EAR if f.im.getpixel((x, y)) == orange else FAR)
 
 
-def head(f, x, y, eye="open", mouth="closed", ear=0):
+def gazing(f, x, y, tilt, eye="open"):
+    """A head looking up (1, 2), level (0) or down (-1). x, y as for head()."""
+    d, m = f.d, -2*tilt
+    d.rounded_rectangle((x, y, x+12, y+11), 4, fill=COAT)
+    patch(f, (x-3, y-2, x+9, y+9))
+    # The muzzle swings up or down from the cheek.
+    for i in range(9):
+        rise = round(m*i/6)
+        d.line((x+8+i, y+6+rise+(i == 8), x+8+i, y+11+rise-(i == 8)-(2 if tilt == 2 and i < 2 else 0)), fill=LIGHT)
+    end = round(m*8/6)
+    d.rectangle((x+15, y+5+end, x+16, y+6+end), fill=NOSE)
+    for i in range(4, 8):
+        d.point((x+8+i, y+9+round(m*i/6)), fill=OUT)
+    d.point((x+10, y+8+round(m*2/6)), fill=ORANGE)
+    up = -1 if tilt > 0 else 1 if tilt < 0 else 0
+    if eye == "open":
+        d.rectangle((x+7, y+4+up, x+8, y+6+up), fill=INK)
+        d.point((x+8, y+4+up+(2 if tilt < 0 else 0)), fill="white")
+    else:
+        d.line((x+6, y+5+up, x+9, y+5+up), fill=INK)
+    ear = max(-1, -tilt)  # swings back as the nose goes up
+    back = 1 if tilt == 2 else 0
+    d.rounded_rectangle((x-1-back, y+1-ear, x+4-back, y+8-ear), 2, fill=EAR)
+    d.point([(x-1-back, y+8-ear), (x+1-back, y+9-ear), (x+3-back, y+9-ear)], fill=EAR)
+    d.line((x+5-back, y+3-ear, x+5-back, y+7-ear), fill=OUT)
+    f.mouth = [x+15, y+11+end]
+
+
+def head(f, x, y, eye="open", mouth="closed", ear=0, tilt=None):
     """x, y: top left of a 13x12 skull."""
+    if tilt is not None:
+        return gazing(f, x, y, tilt, eye)
     d = f.d
     d.rounded_rectangle((x, y, x+12, y+11), 4, fill=COAT)
     patch(f, (x-3, y-2, x+9, y+9))
@@ -146,7 +176,7 @@ def tail(f, x, y, pose):
         d.ellipse((cx-w, cy-w, cx+w, cy+w), fill=ORANGE if t < 0.78 else LIGHT)
 
 
-def stand(t=0, bob=0, legs=None, hx=21, hy=4, eye="open", mouth="closed", ear=0):
+def stand(t=0, bob=0, legs=None, hx=21, hy=4, eye="open", mouth="closed", ear=0, tilt=None):
     f = Frame()
     legs = legs or [(0, 0)] * 4
     top = 23 + bob
@@ -159,11 +189,11 @@ def stand(t=0, bob=0, legs=None, hx=21, hy=4, eye="open", mouth="closed", ear=0)
     leg(f, 7, top, *legs[0])
     leg(f, 19, top, *legs[2])
     collar(f, 20, 15+bob+max(0, hy-6))
-    head(f, hx, hy+bob, eye, mouth, ear)
+    head(f, hx, hy+bob, eye, mouth, ear, tilt)
     return f.outline()
 
 
-def sit(t=0, eye="open", mouth="closed", hy=5, ear=0, scratch=None):
+def sit(t=0, eye="open", mouth="closed", hy=5, ear=0, scratch=None, tilt=None):
     f = Frame()
     d = f.d
     tail(f, 9, [28, 26][t], [1, 3][t])
@@ -177,7 +207,7 @@ def sit(t=0, eye="open", mouth="closed", hy=5, ear=0, scratch=None):
         haunch(f, (9, 22, 19, FLOOR), 200, 350)
         d.rectangle((14, FLOOR-1, 20, FLOOR), fill=LIGHT)
     collar(f, 19, hy+11)
-    head(f, 19, hy, eye, mouth, ear)
+    head(f, 19, hy, eye, mouth, ear, tilt)
     if scratch is not None:
         d.line((14, 25, 17, 14+scratch), fill=FAR, width=3)
         d.rectangle((16, 12+scratch, 19, 13+scratch), fill=LIGHT)
@@ -339,6 +369,9 @@ def end_on(front):
 
 
 ANIMS = {
+    # Looking down, level, up and right up; then the same, blinking.
+    "watchsit": [sit(eye=e, tilt=t) for e in ("open", "closed") for t in (-1, 0, 1, 2)],
+    "watchstand": [stand(eye=e, tilt=t) for e in ("open", "closed") for t in (-1, 0, 1, 2)],
     "dead": [dead(0), dead(1)],
     "beg": [beg(0), beg(1)],
     "jump": [jump("crouch"), jump("air")],

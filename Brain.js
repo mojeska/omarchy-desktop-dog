@@ -14,6 +14,44 @@ var TRICKS = { dead: 5.5, beg: 3.2, spin: 2.7, dash: 60, jump: HOP * 3 }
 function floorY(env) { return Math.max(0, env.height - DH) }
 function maxX(env) { return Math.max(0, env.width - DW) }
 
+// env.gaze, when there is one, is something to look at: { x, y, typing }.
+// How long it looks before it is bored, and how long after there is nothing.
+var WATCH_POINTER = 14, WATCH_TYPING = 24, LINGER = 3
+
+function lookAt(d, env) {
+  var g = env.gaze, dx = g.x - (d.x + DW / 2), rise = d.y + 34 - g.y
+  // Some slack, so something right overhead doesn't have it spinning round.
+  if (Math.abs(dx) > 40) d.dir = dx < 0 ? -1 : 1
+  if (g.typing) {
+    // It can't see the letters; it nods along as if it could.
+    d.tilt = [2, 1, 2, 2, 1, 1, 2, 1][Math.floor(d.age / 0.9) % 8]
+    return
+  }
+  var angle = Math.atan2(rise, Math.abs(dx)) * 180 / Math.PI
+  d.tilt = angle > 50 ? 2 : angle > 18 ? 1 : angle < -6 ? -1 : 0
+}
+
+// True while it is watching something, or has just started to.
+function watch(d, dt, env, rand) {
+  d.bored = Math.max(0, d.bored - dt)
+  var resting = d.mode === "sit" || d.mode === "stand"
+  if (d.mode !== "watch") {
+    if (!resting || !env.gaze || d.bored > 0 || env.still || env.away) return false
+    d.posture = env.gaze.typing ? "sit" : d.mode
+    set(d, "watch", LINGER)
+  }
+  if (env.gaze) {
+    d.left = LINGER
+    if (env.gaze.typing) d.posture = "sit"
+    lookAt(d, env)
+  }
+  d.watched += dt
+  var enough = d.watched > (env.gaze && env.gaze.typing ? WATCH_TYPING : WATCH_POINTER)
+  if (enough) { d.watched = 0; d.bored = 40 + rand() * 50 }
+  if (enough || d.left <= 0 || env.still) { choose(d, env, rand); return true }
+  return true
+}
+
 // env.ledge, when there is one, is something to stand on along the bottom of
 // the screen: { x0, x1, y }, y being its top.
 
@@ -73,6 +111,7 @@ function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
 function create(env) {
   return { x: maxX(env) * 0.7, y: floorY(env), vy: 0, dir: -1, mode: "sit", left: 5,
            age: 0, target: 0, home: 0, ball: null, hearts: 0, hop: null,
+           posture: "sit", tilt: 0, watched: 0, bored: 0,
            width: env.width, height: env.height }
 }
 
@@ -87,6 +126,7 @@ function interval(d, env) {
   if (d.ball || d.hop || d.mode === "walk" || d.mode === "dash" || d.mode === "roll" || d.mode === "jump" || busy(d)) return 33
   if (d.mode === "happy" || d.mode === "scratch") return 130
   if (d.mode === "bark") return 60
+  if (d.mode === "watch") return env.gaze && !env.gaze.typing ? 100 : 250
   if (d.mode === "spin" || d.mode === "trip") return 100
   if (d.mode === "beg" || d.mode === "dead") return 150
   if (d.mode === "sleep") return 1200
@@ -212,6 +252,7 @@ function step(d, dt, env, rand) {
     return
   }
   if (d.mode === "sleep") return set(d, "wag", 3)
+  if (watch(d, dt, env, rand)) return
   if (d.mode === "dash") {
     if (runTo(d, legal(d.target, env), RUN, dt)) set(d, "trip", 0.3)
     return
@@ -285,6 +326,8 @@ function pose(d) {
   case "yawn": return f("yawn", 1.5, 2)
   case "sleep": return f("sleep", 0.8, 2)
   case "happy": return f("happy", 7.5, 2)
+  case "watch":
+    return { anim: d.posture === "stand" ? "watchstand" : "watchsit", frame: d.tilt + 1 + (d.age % 5 > 4.8 ? 4 : 0) }
   case "beg": return f("beg", 4, 2)
   case "spin": return f("spin", 9, 4)
   case "dash": return f("run", 8, 2)
