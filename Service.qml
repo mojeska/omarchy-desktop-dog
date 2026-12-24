@@ -23,6 +23,10 @@ Item {
   }
   onDisturbingChanged: overruled = false
   readonly property bool out: here && !(minding && disturbing && !overruled)
+  // How much of it is here, while it beams in or out. It holds still meanwhile.
+  property real beam: out ? 1 : 0
+  Behavior on beam { NumberAnimation { duration: Style.duration(1700) } }
+  readonly property bool beaming: beam > 0 && beam < 1
   property string screenName: ""
   readonly property var homeScreen: {
     var all = Quickshell.screens
@@ -214,7 +218,7 @@ Item {
     id: clock
     interval: 100
     repeat: true
-    running: root.out && !root.covered && win.width >= Brain.DW
+    running: root.out && !root.covered && win.width >= Brain.DW && (!root.beaming || !root.dog)
     onTriggered: root.tick()
   }
 
@@ -322,7 +326,7 @@ Item {
   PanelWindow {
     id: win
     screen: root.homeScreen
-    visible: root.out && !root.covered && root.homeScreen !== null
+    visible: (root.out || root.beam > 0) && !root.covered && root.homeScreen !== null
     anchors { top: true; bottom: true; left: true; right: true }
     color: "transparent"
     surfaceFormat.opaque: false
@@ -335,12 +339,13 @@ Item {
     mask: Region {
       x: root.dogX
       y: root.dogY + (root.tall ? 0 : hand.headroom)
-      width: Brain.DW
+      width: root.out ? Brain.DW : 0
       height: Brain.DH - (root.tall ? 0 : hand.headroom)
     }
 
     Item {
       id: body
+      visible: root.dog !== null
       x: root.dogX
       y: root.dogY
       width: Brain.DW
@@ -352,6 +357,9 @@ Item {
         transform: Scale { origin.x: Brain.DW / 2; xScale: root.faceLeft ? -1 : 1 }
 
         Image {
+          id: sheet
+          // Solid once there is enough glitter to hide the change.
+          opacity: Math.max(0, Math.min(1, (root.beam - 0.4) / 0.4))
           source: Qt.resolvedUrl("assets/dog.png")
           x: -root.frame.i * Brain.DW
           width: Frames.COUNT * Brain.DW
@@ -360,12 +368,21 @@ Item {
         }
         Rectangle {
           visible: !!root.frame.tag
+          opacity: sheet.opacity
           x: root.frame.tag ? root.frame.tag[0] * Brain.SCALE : 0
           y: root.frame.tag ? root.frame.tag[1] * Brain.SCALE : 0
           width: 2 * Brain.SCALE
           height: 2 * Brain.SCALE
           color: Commons.Color.accent
         }
+      }
+
+      Transporter {
+        anchors.fill: parent
+        beam: root.beam
+        frame: root.frame
+        sheet: sheet
+        transform: Scale { origin.x: Brain.DW / 2; xScale: root.faceLeft ? -1 : 1 }
       }
 
       MouseArea {
@@ -419,6 +436,7 @@ Item {
 
     Image {
       visible: root.ballOut
+      opacity: root.beam
       source: Qt.resolvedUrl("assets/ball.png")
       x: root.ballX
       y: root.ballY

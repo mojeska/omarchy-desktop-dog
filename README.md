@@ -16,6 +16,7 @@ Clicks pass through everywhere except on the dog. When the dock comes out along 
 - **Tricks:** now and then it plays dead, stands on its hind legs, chases its tail, jumps, or runs
   and trips into a roll. Ask for one with `omarchy-shell desktop-dog trick dead|beg|spin|dash|jump`.
 - **Hide it** for a presentation or some peace with `omarchy-shell desktop-dog away`, and `call` it back.
+  It beams out and in, like on a certain starship.
   It stays away until called, even after a restart. It also leaves by itself while a window is fullscreen or
   Do Not Disturb is on; for the second, `omarchy-shell desktop-dog dnd off` keeps it around.
 - **Notifications** get two barks. Change it with `omarchy-shell desktop-dog barking on|silent|off`.
