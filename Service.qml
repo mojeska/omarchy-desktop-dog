@@ -212,6 +212,37 @@ Item {
   // Whether Do Not Disturb is on, as the shell saves it.
   WatchedFile { id: quietFile; path: root.omarchyState + "/notifications/quiet.json" }
 
+  // The transporter's sound. Silent in Do Not Disturb, and when nothing is seen.
+  property bool humming: true
+  function setHumming(value) {
+    if (value !== "on" && value !== "off") return "Use on or off"
+    humming = value === "on"
+    savedHumming.setText(value + "\n")
+    if (!humming) { beamOut.running = false; beamIn.running = false }
+    return value
+  }
+  FileView {
+    id: savedHumming
+    path: root.omarchyState + "/settings/desktop-dog-beam-sound"
+    blockLoading: true
+    printErrors: false
+    onLoaded: root.humming = text().trim() !== "off"
+  }
+  component BeamSound: Process {
+    required property string file
+    command: ["pw-play", "--volume", "0.4", Qt.resolvedUrl(file).toString().replace("file://", "")]
+  }
+  BeamSound { id: beamOut; file: "assets/beam-out.wav" }
+  BeamSound { id: beamIn; file: "assets/beam-in.wav" }
+  function hum() {
+    beamOut.running = false
+    beamIn.running = false
+    if (!humming || disturbing || covered || !dog || Style.duration(1000) <= 0) return
+    if (out) beamIn.running = true
+    else beamOut.running = true
+  }
+  Connections { target: root; function onOutChanged() { root.hum() } }
+
   onOutChanged: if (!out && dog) act(function(d) { Brain.release(d) })
 
   Timer {
@@ -312,6 +343,8 @@ Item {
     }
     function barking(value: string): string { return root.setBarking(value) }
     function isBarking(): string { return root.barking }
+    function beamSound(value: string): string { return root.setHumming(value) }
+    function isBeamSound(): string { return root.humming ? "on" : "off" }
     function docking(value: string): string { return root.setDocking(value) }
     function isDocking(): string { return root.docking ? "on" : "off" }
     function watching(value: string): string { return root.setWatching(value) }
@@ -319,7 +352,7 @@ Item {
     function status(): string {
       return JSON.stringify({ here: root.out, sentAway: !root.here, dnd: root.disturbing, covered: root.covered, mode: root.dog ? root.dog.mode : null,
         x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle, pointer: hand.containsMouse, docking: root.docking, dock: dock.ledge,
-        watching: root.watching, gaze: root.gaze(), polling: pointer.active && pointer.busy, facing: root.faceLeft ? "left" : "right", tilt: root.dog ? root.dog.tilt : 0 })
+        watching: root.watching, gaze: root.gaze(), beamSound: root.humming, humming: beamOut.running || beamIn.running, polling: pointer.active && pointer.busy, facing: root.faceLeft ? "left" : "right", tilt: root.dog ? root.dog.tilt : 0 })
     }
   }
 

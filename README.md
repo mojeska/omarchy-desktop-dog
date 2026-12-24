@@ -16,7 +16,8 @@ Clicks pass through everywhere except on the dog. When the dock comes out along 
 - **Tricks:** now and then it plays dead, stands on its hind legs, chases its tail, jumps, or runs
   and trips into a roll. Ask for one with `omarchy-shell desktop-dog trick dead|beg|spin|dash|jump`.
 - **Hide it** for a presentation or some peace with `omarchy-shell desktop-dog away`, and `call` it back.
-  It beams out and in, like on a certain starship.
+  It beams out and in, like on a certain starship, with a sound you can turn off with
+  `omarchy-shell desktop-dog beamSound off`. Do Not Disturb silences it too.
   It stays away until called, even after a restart. It also leaves by itself while a window is fullscreen or
   Do Not Disturb is on; for the second, `omarchy-shell desktop-dog dnd off` keeps it around.
 - **Notifications** get two barks. Change it with `omarchy-shell desktop-dog barking on|silent|off`.
@@ -47,6 +48,9 @@ Switches for all of it under Trigger > Toggle, in `~/.config/omarchy/extensions/
     "trigger.toggle.dog-dnd": {"icon":"󰩃","label":"Dog Minds Do Not Disturb"},
     "trigger.toggle.dog-dnd.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isDnd) == on ]]","action":"omarchy-shell desktop-dog dnd on"},
     "trigger.toggle.dog-dnd.off": {"icon":"󰩃","label":"Off","checked":"[[ $(omarchy-shell desktop-dog isDnd) == off ]]","action":"omarchy-shell desktop-dog dnd off"},
+    "trigger.toggle.dog-beam": {"icon":"󰩃","label":"Dog Transporter Sound"},
+    "trigger.toggle.dog-beam.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isBeamSound) == on ]]","action":"omarchy-shell desktop-dog beamSound on"},
+    "trigger.toggle.dog-beam.off": {"icon":"󰩃","label":"Off","checked":"[[ $(omarchy-shell desktop-dog isBeamSound) == off ]]","action":"omarchy-shell desktop-dog beamSound off"},
     "trigger.toggle.dog-barking": {"icon":"󰩃","label":"Dog Barking"},
     "trigger.toggle.dog-barking.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isBarking) == on ]]","action":"omarchy-shell desktop-dog barking on"},
     "trigger.toggle.dog-barking.silent": {"icon":"󰩃","label":"Silent","checked":"[[ $(omarchy-shell desktop-dog isBarking) == silent ]]","action":"omarchy-shell desktop-dog barking silent"},
@@ -61,13 +65,13 @@ Switches for all of it under Trigger > Toggle, in `~/.config/omarchy/extensions/
 ## Remove
 
     omarchy plugin remove io.github.mojeska.desktop-dog
-    rm -f ~/.local/state/omarchy/settings/desktop-dog-{here,dnd,barking,docking,watching}
+    rm -f ~/.local/state/omarchy/settings/desktop-dog-{here,dnd,beam-sound,barking,docking,watching}
 
 Then take out any of the optional extras you added.
 
 ## Good to know
 
-- **Needs** nothing beyond Omarchy. The bark plays through `pw-play`, which is part of PipeWire.
+- **Needs** nothing beyond Omarchy. The sounds play through `pw-play`, which is part of PipeWire.
 - **Privacy:** no network access. To notice notifications it watches the shell's own
   `~/.local/state/omarchy/notifications/live.json`, and uses only the time each one arrived.
   That file isn't a public interface, so an Omarchy update could stop the barking until this is updated.
@@ -80,7 +84,7 @@ Then take out any of the optional extras you added.
 ## Development
 
 `Brain.js` is the behaviour (`node --test tests/`) and `Service.qml` draws it. The art and sound are
-generated: `tools/make_sprites.py` and `tools/make_preview.py` need Pillow, `tools/make_bark.py` needs
-only Python. After an edit, restart the shell if `omarchy-shell shell reloadPlugins` keeps running old code.
+generated: `tools/make_sprites.py` and `tools/make_preview.py` need Pillow, `tools/make_bark.py` and
+`tools/make_beam.py` need only Python. After an edit, restart the shell if `omarchy-shell shell reloadPlugins` keeps running old code.
 
 MIT licensed.
