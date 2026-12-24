@@ -58,6 +58,10 @@ Item {
   property bool ballOut: false
   property real ballX: 0
   property real ballY: 0
+  property bool boneOut: false
+  property real boneX: 0
+  property real boneY: 0
+  property real boneBeam: 0
   property int hearts: 0
   property double last: 0
   property bool woofing: false
@@ -145,6 +149,16 @@ Item {
       ballY = Math.round(b.carried ? dogY + frame.mouth[1] * Brain.SCALE - Brain.BALL / 2 : b.y)
     }
     ballOut = !!b
+    var bone = dog.bone
+    if (bone) {
+      // In its mouth on the way back, on the ground otherwise.
+      var carried = dog.mode === "carry"
+      var jaw = frame.mouth[0] * Brain.SCALE
+      boneX = Math.round(carried ? dogX + (faceLeft ? Brain.DW - jaw : jaw) - Brain.BONEW / 2 : bone.x)
+      boneY = Math.round(carried ? dogY + frame.mouth[1] * Brain.SCALE - Brain.BONEH / 2 : bone.y)
+      boneBeam = Brain.boneBeam(dog)
+    }
+    boneOut = !!bone
     hearts = dog.hearts
     curious = dog.mode === "watch" || (dog.bored <= 0 && (dog.mode === "sit" || dog.mode === "stand"))
     clock.interval = Brain.interval(dog, env())
@@ -253,6 +267,39 @@ Item {
     onTriggered: root.tick()
   }
 
+  // A bone beams in about once an hour that the dog is around. If it is busy
+  // at the time, the next minute will do. Silent, as nobody asked for it.
+  property bool bones: true
+  property real waited: 0
+  property real due: 45 + Math.random() * 30
+
+  function sendBone() {
+    var did = false
+    if (clock.running && !hand.pressed) act(function(d) { did = Brain.sendBone(d, env(), Math.random) })
+    if (did) { waited = 0; due = 45 + Math.random() * 30 }
+    return did
+  }
+  Timer {
+    interval: 60000
+    repeat: true
+    running: root.bones && clock.running && !idle.isIdle
+    onTriggered: if (++root.waited >= root.due) root.sendBone()
+  }
+
+  function setBones(value) {
+    if (value !== "on" && value !== "off") return "Use on or off"
+    bones = value === "on"
+    savedBones.setText(value + "\n")
+    return value
+  }
+  FileView {
+    id: savedBones
+    path: root.omarchyState + "/settings/desktop-dog-bones"
+    blockLoading: true
+    printErrors: false
+    onLoaded: root.bones = text().trim() !== "off"
+  }
+
   // Whether it hops on the dock.
   property bool docking: true
 
@@ -345,6 +392,9 @@ Item {
     function isBarking(): string { return root.barking }
     function beamSound(value: string): string { return root.setHumming(value) }
     function isBeamSound(): string { return root.humming ? "on" : "off" }
+    function bone(): string { return root.sendBone() ? "sent" : "Not now" }
+    function bones(value: string): string { return root.setBones(value) }
+    function isBones(): string { return root.bones ? "on" : "off" }
     function docking(value: string): string { return root.setDocking(value) }
     function isDocking(): string { return root.docking ? "on" : "off" }
     function watching(value: string): string { return root.setWatching(value) }
@@ -352,7 +402,8 @@ Item {
     function status(): string {
       return JSON.stringify({ here: root.out, sentAway: !root.here, dnd: root.disturbing, covered: root.covered, mode: root.dog ? root.dog.mode : null,
         x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle, pointer: hand.containsMouse, docking: root.docking, dock: dock.ledge,
-        watching: root.watching, gaze: root.gaze(), beamSound: root.humming, humming: beamOut.running || beamIn.running, polling: pointer.active && pointer.busy, facing: root.faceLeft ? "left" : "right", tilt: root.dog ? root.dog.tilt : 0 })
+        watching: root.watching, gaze: root.gaze(), bones: root.bones, bone: root.dog && root.dog.bone ? root.dog.bone.state : null, nextBone: Math.max(0, Math.round(root.due - root.waited)),
+        beamSound: root.humming, humming: beamOut.running || beamIn.running, polling: pointer.active && pointer.busy, facing: root.faceLeft ? "left" : "right", tilt: root.dog ? root.dog.tilt : 0 })
     }
   }
 
@@ -413,8 +464,8 @@ Item {
       Transporter {
         anchors.fill: parent
         beam: root.beam
-        frame: root.frame
         sheet: sheet
+        from: root.frame.i * Frames.W
         transform: Scale { origin.x: Brain.DW / 2; xScale: root.faceLeft ? -1 : 1 }
       }
 
@@ -476,6 +527,27 @@ Item {
       width: Brain.BALL
       height: Brain.BALL
       smooth: false
+    }
+
+    Image {
+      id: bonePicture
+      visible: root.boneOut
+      opacity: Math.max(0, Math.min(1, (root.boneBeam - 0.4) / 0.4)) * root.beam
+      source: Qt.resolvedUrl("assets/bone.png")
+      x: root.boneX
+      y: root.boneY
+      width: Brain.BONEW
+      height: Brain.BONEH
+      smooth: false
+    }
+    Transporter {
+      x: root.boneX
+      y: root.boneY
+      width: Brain.BONEW
+      height: Brain.BONEH
+      visible: busy && root.boneOut && root.out
+      beam: root.boneBeam
+      sheet: bonePicture
     }
 
     Image {

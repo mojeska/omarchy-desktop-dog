@@ -11,6 +11,9 @@ var CLIMB = 0.42, INSIDE = 16, OUTSIDE = 30
 // How long each trick lasts, in seconds. A dash ends when it trips.
 var TRICKS = { dead: 5.5, beg: 3.2, spin: 2.7, dash: 60, jump: HOP * 3 }
 
+// A bone, how long it takes to beam in or out, and how long it is chewed.
+var BONEW = 24, BONEH = 12, BEAM = 1.7, CHEW = 16
+
 function floorY(env) { return Math.max(0, env.height - DH) }
 function maxX(env) { return Math.max(0, env.width - DW) }
 
@@ -110,7 +113,7 @@ function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
 
 function create(env) {
   return { x: maxX(env) * 0.7, y: floorY(env), vy: 0, dir: -1, mode: "sit", left: 5,
-           age: 0, target: 0, home: 0, ball: null, hearts: 0, hop: null,
+           age: 0, target: 0, home: 0, ball: null, hearts: 0, hop: null, bone: null,
            posture: "sit", tilt: 0, watched: 0, bored: 0,
            width: env.width, height: env.height }
 }
@@ -119,12 +122,14 @@ function set(d, mode, secs) { d.mode = mode; d.left = secs; d.age = 0 }
 
 function busy(d) {
   return d.mode === "held" || d.mode === "fall" || d.mode === "chase" || d.mode === "fetch"
+    || d.mode === "hunt" || d.mode === "carry"
 }
 
 // How long the view may wait before the next step, in ms.
 function interval(d, env) {
-  if (d.ball || d.hop || d.mode === "walk" || d.mode === "dash" || d.mode === "roll" || d.mode === "jump" || busy(d)) return 33
+  if (d.ball || d.hop || (d.bone && (d.bone.state === "in" || d.bone.state === "out")) || d.mode === "walk" || d.mode === "dash" || d.mode === "roll" || d.mode === "jump" || busy(d)) return 33
   if (d.mode === "happy" || d.mode === "scratch") return 130
+  if (d.mode === "chew") return 150
   if (d.mode === "bark") return 60
   if (d.mode === "watch") return env.gaze && !env.gaze.typing ? 100 : 250
   if (d.mode === "spin" || d.mode === "trip") return 100
@@ -159,7 +164,7 @@ function choose(d, env, rand) {
 }
 
 function trick(d, name, env, rand) {
-  if (!TRICKS.hasOwnProperty(name) || env.still || env.away || busy(d) || d.ball) return false
+  if (!TRICKS.hasOwnProperty(name) || env.still || env.away || busy(d) || d.ball || d.bone) return false
   if (name === "dash") {
     // Off towards the roomier side, leaving space to roll.
     d.dir = d.x < maxX(env) / 2 ? 1 : -1
@@ -184,10 +189,56 @@ function runTo(d, tx, speed, dt) {
   return false
 }
 
+// The top of whatever is under a small thing whose middle is at x.
+function under(x, env) {
+  var l = env.ledge
+  return l && x > l.x0 && x < l.x1 ? l.y : env.height
+}
+
+// Beams a bone in a little way off. False if the dog has something else on.
+function sendBone(d, env, rand) {
+  if (env.still || env.away || busy(d) || d.ball || d.bone || d.hop || d.mode === "sleep" || d.mode === "bark"
+      || TRICKS.hasOwnProperty(d.mode) || d.mode === "trip" || d.mode === "roll") return false
+  var middle = d.x + DW / 2, far = 160 + rand() * 260, way = rand() < 0.5 ? -1 : 1
+  function room(way) { return way < 0 ? middle - BONEW : env.width - BONEW - middle }
+  if (room(way) < far) way = -way
+  if (room(way) < 160) return false
+  var x = middle + way * Math.min(far, room(way)) - BONEW / 2
+  d.bone = { x: clamp(x, 0, env.width - BONEW), y: 0, state: "in", age: 0 }
+  d.bone.y = under(d.bone.x + BONEW / 2, env) - BONEH
+  d.dir = way
+  d.home = d.x
+  set(d, "notice", BEAM)
+  return true
+}
+
+// How much of the bone is here.
+function boneBeam(d) {
+  var b = d.bone
+  return !b ? 0 : b.state === "in" ? clamp(b.age / BEAM, 0, 1) : b.state === "out" ? clamp(1 - b.age / BEAM, 0, 1) : 1
+}
+
+function stepBone(d, dt, env) {
+  var b = d.bone
+  if (!b) return
+  b.age += dt
+  // Between its paws, where it is chewed and where it is left.
+  if (b.state === "held") b.x = clamp(d.x + DW / 2 + d.dir * 30 - BONEW / 2, 0, Math.max(0, env.width - BONEW))
+  // The dog was picked up, or thought of something else.
+  if ((b.state === "here" || b.state === "held") && d.mode !== "hunt" && d.mode !== "carry" && d.mode !== "chew") {
+    b.state = "out"
+    b.age = 0
+  }
+  b.x = clamp(b.x, 0, Math.max(0, env.width - BONEW))
+  b.y = b.state === "held" ? d.y + DH - BONEH : under(b.x + BONEW / 2, env) - BONEH
+  if (b.state === "in" && b.age >= BEAM) b.state = "here"
+  if (b.state === "out" && b.age >= BEAM) d.bone = null
+}
+
 function stepBall(d, dt, env) {
-  var b = d.ball, l = env.ledge
+  var b = d.ball
   if (!b || b.carried) return
-  var ground = (l && b.x + BALL / 2 > l.x0 && b.x + BALL / 2 < l.x1 ? l.y : env.height) - BALL
+  var ground = under(b.x + BALL / 2, env) - BALL
   b.vy += GRAVITY * dt
   b.x += b.vx * dt
   b.y += b.vy * dt
@@ -202,6 +253,7 @@ function stepBall(d, dt, env) {
 
 function step(d, dt, env, rand) {
   stepBall(d, dt, env)
+  stepBone(d, dt, env)
   // Whatever it was doing waits while it hops.
   if (d.hop) return stepHop(d, dt, env)
   d.age += dt
@@ -211,6 +263,7 @@ function step(d, dt, env, rand) {
     var end = endAt(d.x, env), ground = groundY(d.x, env)
     if (end) {
       var moving = d.mode === "walk" || d.mode === "dash" || d.mode === "chase" || d.mode === "fetch"
+        || d.mode === "hunt" || d.mode === "carry"
       return startHop(d, past(end, moving ? d.dir : end.inside, env), env)
     }
     // A step this small is the screen changing size, not something to climb.
@@ -224,9 +277,9 @@ function step(d, dt, env, rand) {
   if (d.mode === "fall") {
     d.vy += GRAVITY * dt
     d.y += d.vy * dt
-    var under = groundY(d.x, env)
+    var top = groundY(d.x, env)
     // Let go in front of the ledge, it is left low and climbs up.
-    if (d.y >= under) { if (d.y - under < 40) d.y = under; d.vy = 0; set(d, "wag", 1.5) }
+    if (d.y >= top) { if (d.y - top < 40) d.y = top; d.vy = 0; set(d, "wag", 1.5) }
     return
   }
   if (d.mode === "chase") {
@@ -241,6 +294,27 @@ function step(d, dt, env, rand) {
   }
   if (d.mode === "fetch") {
     if (runTo(d, legal(d.home, env), RUN * 0.8, dt)) { d.ball = null; pet(d) }
+    return
+  }
+
+  if (d.mode === "notice") {
+    // Wagging at it as it comes, and again as it goes.
+    if (d.bone && d.bone.state === "here") return set(d, "hunt", 60)
+    if (!d.bone) choose(d, env, rand)
+    return
+  }
+  if (d.mode === "hunt") {
+    if (!d.bone) return set(d, "stand", 3)
+    var at = d.bone.x + BONEW / 2, from = at < d.x + DW / 2 ? -1 : 1
+    if (runTo(d, legal(at - DW / 2 - from * 36, env), RUN * 0.8, dt)) { d.bone.state = "held"; set(d, "carry", 60) }
+    return
+  }
+  if (d.mode === "carry") {
+    if (runTo(d, legal(d.home, env), RUN * 0.45, dt)) set(d, "chew", CHEW)
+    return
+  }
+  if (d.mode === "chew") {
+    if (d.left <= 0) { if (d.bone) { d.bone.state = "out"; d.bone.age = 0 } set(d, "notice", BEAM) }
     return
   }
 
@@ -275,6 +349,7 @@ function step(d, dt, env, rand) {
 }
 
 function pet(d) {
+  if (d.mode === "chew") { d.hearts++; return }
   if (busy(d) && d.mode !== "fetch") return
   d.hearts++
   set(d, "happy", 2)
@@ -282,7 +357,7 @@ function pet(d) {
 
 // Two barks. False if it is asleep or has its paws full.
 function bark(d, env) {
-  if (env.away || busy(d) || d.ball || d.mode === "sleep" || d.mode === "bark") return false
+  if (env.away || busy(d) || d.ball || d.bone || d.mode === "sleep" || d.mode === "bark") return false
   set(d, "bark", 1.2)
   return true
 }
@@ -303,7 +378,7 @@ function moveTo(d, x, y, env) { d.x = clamp(x, 0, maxX(env)); d.y = clamp(y, 0, 
 function release(d) { if (d.mode === "held") { d.vy = 0; set(d, "fall", 0) } }
 
 function throwBall(d, env, rand) {
-  if (busy(d) || d.ball) return
+  if (busy(d) || d.ball || d.bone) return
   // Towards whichever side has more room.
   var way = d.x + DW / 2 < env.width / 2 ? 1 : -1
   d.dir = way
@@ -319,7 +394,11 @@ function pose(d) {
   if (d.hop && d.mode !== "sleep") return { anim: "jump", frame: 1 }
   switch (d.mode) {
   case "walk": return f("walk", 7, 4)
-  case "chase": case "fetch": return f("run", 8, 2)
+  case "chase": case "fetch": case "hunt": return f("run", 8, 2)
+  case "carry": return f("walk", 11, 4)
+  case "notice": return f("wag", 6, 4)
+  // Gnaws for a bit, then stops to look at it.
+  case "chew": return { anim: "chew", frame: d.age % 4 > 3.2 ? 0 : Math.floor(d.age * 5) % 2 }
   case "wag": return f("wag", 4, 4)
   case "sniff": return f("sniff", 2, 2)
   case "scratch": return f("scratch", 7.5, 2)

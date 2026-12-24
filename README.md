@@ -15,6 +15,8 @@ Clicks pass through everywhere except on the dog. When the dock comes out along 
 - **Click** to pet it, **drag** to pick it up, **double-click** to throw a ball.
 - **Tricks:** now and then it plays dead, stands on its hind legs, chases its tail, jumps, or runs
   and trips into a roll. Ask for one with `omarchy-shell desktop-dog trick dead|beg|spin|dash|jump`.
+- **Bones:** about once an hour a bone beams in. It fetches it, has a good chew, and the bone beams away.
+  Send one with `omarchy-shell desktop-dog bone`, or stop them with `omarchy-shell desktop-dog bones off`.
 - **Hide it** for a presentation or some peace with `omarchy-shell desktop-dog away`, and `call` it back.
   It beams out and in, like on a certain starship, with a sound you can turn off with
   `omarchy-shell desktop-dog beamSound off`. Do Not Disturb silences it too.
@@ -51,6 +53,10 @@ Switches for all of it under Trigger > Toggle, in `~/.config/omarchy/extensions/
     "trigger.toggle.dog-beam": {"icon":"󰩃","label":"Dog Transporter Sound"},
     "trigger.toggle.dog-beam.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isBeamSound) == on ]]","action":"omarchy-shell desktop-dog beamSound on"},
     "trigger.toggle.dog-beam.off": {"icon":"󰩃","label":"Off","checked":"[[ $(omarchy-shell desktop-dog isBeamSound) == off ]]","action":"omarchy-shell desktop-dog beamSound off"},
+    "trigger.toggle.dog-bones": {"icon":"󰩃","label":"Dog Bones"},
+    "trigger.toggle.dog-bones.now": {"icon":"󰩃","label":"Send One Now","action":"omarchy-shell desktop-dog bone"},
+    "trigger.toggle.dog-bones.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isBones) == on ]]","action":"omarchy-shell desktop-dog bones on"},
+    "trigger.toggle.dog-bones.off": {"icon":"󰩃","label":"Off","checked":"[[ $(omarchy-shell desktop-dog isBones) == off ]]","action":"omarchy-shell desktop-dog bones off"},
     "trigger.toggle.dog-barking": {"icon":"󰩃","label":"Dog Barking"},
     "trigger.toggle.dog-barking.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isBarking) == on ]]","action":"omarchy-shell desktop-dog barking on"},
     "trigger.toggle.dog-barking.silent": {"icon":"󰩃","label":"Silent","checked":"[[ $(omarchy-shell desktop-dog isBarking) == silent ]]","action":"omarchy-shell desktop-dog barking silent"},
@@ -65,7 +71,7 @@ Switches for all of it under Trigger > Toggle, in `~/.config/omarchy/extensions/
 ## Remove
 
     omarchy plugin remove io.github.mojeska.desktop-dog
-    rm -f ~/.local/state/omarchy/settings/desktop-dog-{here,dnd,beam-sound,barking,docking,watching}
+    rm -f ~/.local/state/omarchy/settings/desktop-dog-{here,dnd,beam-sound,bones,barking,docking,watching}
 
 Then take out any of the optional extras you added.
 

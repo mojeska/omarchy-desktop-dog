@@ -215,3 +215,44 @@ test("only a moving pointer needs quick looks", () => {
   const d = sitting(600); run(d, gaze(900, 300), 0.5, rng(1))
   assert.equal(B.interval(d, gaze(900, 300)), 100); assert.equal(B.interval(d, gaze(900, 300, true)), 250); assert.equal(B.interval(d, env()), 250)
 })
+// The bone: beams in, is fetched and chewed, and beams away.
+for (const x of [0, 600, 1188]) test("a bone comes, is chewed and goes, from x=" + x, () => {
+  for (let s = 1; s < 15; s++) {
+    const d = B.create(env()), order = []; d.x = x
+    assert.ok(B.sendBone(d, env(), rng(s)), "seed " + s)
+    assert.ok(Math.abs(d.bone.x + B.BONEW / 2 - d.x - B.DW / 2) >= 150, "too close")
+    run(d, env(), 40, rng(s), d => {
+      if (order[order.length - 1] !== d.mode) order.push(d.mode)
+      if (d.bone) { assert.ok(d.bone.x >= 0 && d.bone.x <= 1280 - B.BONEW); const b = B.boneBeam(d); assert.ok(b >= 0 && b <= 1) }
+    })
+    assert.deepEqual(order.slice(0, 5), ["notice", "hunt", "carry", "chew", "notice"]); assert.equal(d.bone, null)
+  }
+})
+test("the bone lies on whatever is under it", () => {
+  const d = B.create(env()); B.sendBone(d, env(), rng(1)); B.step(d, 0.03, env(), rng(1)); assert.equal(d.bone.y, 800 - B.BONEH)
+})
+test("no bone when busy, asleep, away, playing, with animations off or no room", () => {
+  for (const m of ["dead", "beg", "spin", "dash", "bark", "sleep", "held", "fall", "chase"]) { const d = B.create(env()); d.mode = m; assert.ok(!B.sendBone(d, env(), rng(1)), m) }
+  for (const o of [{ away: true }, { still: true }, { width: 200 }]) assert.ok(!B.sendBone(B.create(env(o)), env(o), rng(1)))
+  const d = B.create(env()); B.throwBall(d, env(), rng(1)); assert.ok(!B.sendBone(d, env(), rng(1)))
+})
+const chewing = () => { const d = B.create(env()); B.sendBone(d, env(), rng(2)); for (let i = 0; i < 2000 && d.mode !== "chew"; i++) B.step(d, 0.033, env(), rng(2)); assert.equal(d.mode, "chew"); return d }
+test("one thing at a time: no ball, trick, bark or second bone meanwhile", () => {
+  const d = chewing(); B.throwBall(d, env(), rng(1)); assert.equal(d.ball, null)
+  assert.ok(!B.trick(d, "jump", env(), rng(1))); assert.ok(!B.bark(d, env())); assert.ok(!B.sendBone(d, env(), rng(1))); assert.equal(d.mode, "chew")
+})
+test("petting while it chews gives a heart and lets it chew", () => { const d = chewing(), h = d.hearts; B.pet(d); assert.equal(d.hearts, h + 1); assert.equal(d.mode, "chew") })
+test("picked up while chewing: the bone beams away by itself", () => {
+  const d = chewing(); B.grab(d); B.step(d, 0.03, env(), rng(1)); assert.equal(d.mode, "held"); assert.equal(d.bone.state, "out")
+  run(d, env(), 3, rng(1)); assert.equal(d.bone, null)
+})
+test("bones work with the dock out, or coming and going", () => {
+  for (let s = 1; s < 25; s++) for (const x of [0, 400, 600, 1100]) {
+    const d = B.create(env()); d.x = x; const on = Object.assign(env(), { ledge: dock }); run(d, on, 1, rng(s)); d.mode = "sit"
+    if (!B.sendBone(d, on, rng(s))) continue
+    run(d, on, 3, rng(s)); run(d, env(), 3, rng(s)); run(d, on, 45, rng(s)); assert.equal(d.bone, null, "seed " + s + " x " + x)
+  }
+})
+test("falls asleep after its bone, not during", () => {
+  const d = chewing(); let slept = false; run(d, env({ away: true }), 40, rng(1), d => { if (d.mode === "sleep") { slept = true; assert.ok(!d.bone || d.bone.state === "out") } }); assert.ok(slept)
+})

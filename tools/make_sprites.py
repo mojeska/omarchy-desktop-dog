@@ -229,6 +229,23 @@ def sleep(up):
     return f.outline()
 
 
+def chew(gnaw):
+    """Lying down, head over the bone between its paws."""
+    f = Frame()
+    d = f.d
+    tail(f, 7, 27, 3)
+    d.ellipse((5, 20, 30, FLOOR+4), fill=COAT)
+    d.rectangle((0, FLOOR+1, W, H), fill=(0, 0, 0, 0))
+    patch(f, (4, 18, 14, 30))
+    patch(f, (15, 17, 24, 26))
+    haunch(f, (7, 23, 19, FLOOR+3), 190, 320)
+    d.rectangle((25, FLOOR-3, 35, FLOOR), fill=COAT)
+    d.rectangle((33, FLOOR-3, 36, FLOOR), fill=LIGHT)
+    collar(f, 20, 25, 4)
+    head(f, 20, FLOOR-20+gnaw, "closed" if gnaw else "open", "open" if gnaw else "closed", ear=gnaw)
+    return f.outline()
+
+
 def held(s):
     return stand(3, -1, [(s, 1), (-s, 0), (s, 0), (-s, 1)], eye="open", ear=-1)
 
@@ -388,6 +405,7 @@ ANIMS = {
     "scratch": [sit(eye="closed", scratch=0), sit(eye="closed", scratch=3)],
     "yawn": [sit(eye="closed", mouth="open", hy=4), sit(eye="closed", mouth="open", hy=3)],
     "sleep": [sleep(0), sleep(1)],
+    "chew": [chew(0), chew(1)],
     "held": [held(1), held(-1)],
     "bark": [stand(0), stand(2, -1, hy=3, mouth="bark", ear=1)],
     "happy": [stand(1, 0, eye="happy", mouth="pant"), stand(2, -2, eye="happy", mouth="pant", ear=1)],
@@ -417,6 +435,8 @@ def art(name, rows, colours):
 art("heart.png", [".##.##.", "#######", "#w#####", "#######", ".#####.", "..###..", "...#..."],
     {"#": "#e8536b", "w": "#ffd0d6"})
 art("woof.png", ["..#", ".#.", "#..", "...", "###", "...", "#..", ".#.", "..#"], {"#": OUT})
+art("bone.png", [".oo......oo.", "owwoooooowwo", "owwwwwwwwwwo", "owwwwwwwwsso", "owsooooooswo", ".oo......oo."],
+    {"o": "#6b4a35", "w": "#fff6e0", "s": "#e3d0ab"})
 art("ball.png", [".####.", "#ggwg#", "#gwgg#", "#wggw#", "#ggwg#", ".####."],
     {"#": "#5d7a1e", "g": "#c8e04a", "w": "#f7ffd8"})
 (ROOT/"Frames.js").write_text(
