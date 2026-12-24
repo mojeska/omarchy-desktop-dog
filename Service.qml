@@ -181,7 +181,7 @@ Item {
     function isBarking(): string { return root.barking }
     function status(): string {
       return JSON.stringify({ here: root.here, covered: root.covered, mode: root.dog ? root.dog.mode : null,
-        x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle })
+        x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle, pointer: hand.containsMouse })
     }
   }
 
@@ -197,7 +197,13 @@ Item {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     // Only the dog takes clicks; everything else goes to what is underneath.
-    mask: Region { item: hand }
+    // Spelled out, because Region's item doesn't follow when only its parent moves.
+    mask: Region {
+      x: root.dogX
+      y: root.dogY + (root.tall ? 0 : hand.headroom)
+      width: Brain.DW
+      height: Brain.DH - (root.tall ? 0 : hand.headroom)
+    }
 
     Item {
       id: body
@@ -230,6 +236,7 @@ Item {
 
       MouseArea {
         id: hand
+        hoverEnabled: true
         // The top of the frame is empty except when it stands on its hind legs.
         anchors { fill: parent; topMargin: root.tall ? 0 : headroom }
         readonly property int headroom: 16
