@@ -13,7 +13,16 @@ import "Frames.js" as Frames
 Item {
   id: root
 
+  // Whether it was sent away or called. Kept across restarts.
   property bool here: true
+  // It also leaves while Do Not Disturb is on, unless called back meanwhile.
+  property bool minding: true
+  property bool overruled: false
+  readonly property bool disturbing: {
+    try { return JSON.parse(quietFile.text).dnd === true } catch (e) { return false }
+  }
+  onDisturbingChanged: overruled = false
+  readonly property bool out: here && !(minding && disturbing && !overruled)
   property string screenName: ""
   readonly property var homeScreen: {
     var all = Quickshell.screens
@@ -166,16 +175,46 @@ Item {
   function call() {
     var focused = Hyprland.focusedMonitor
     if (focused) screenName = focused.name
-    here = true
+    overruled = true
+    setHere(true)
   }
 
-  onHereChanged: if (!here && dog) act(function(d) { Brain.release(d) })
+  function setHere(value) {
+    here = value
+    savedHere.setText((value ? "on" : "off") + "\n")
+  }
+
+  function setMinding(value) {
+    if (value !== "on" && value !== "off") return "Use on or off"
+    minding = value === "on"
+    savedMinding.setText(value + "\n")
+    return value
+  }
+
+  FileView {
+    id: savedHere
+    path: root.omarchyState + "/settings/desktop-dog-here"
+    blockLoading: true
+    printErrors: false
+    onLoaded: root.here = text().trim() !== "off"
+  }
+  FileView {
+    id: savedMinding
+    path: root.omarchyState + "/settings/desktop-dog-dnd"
+    blockLoading: true
+    printErrors: false
+    onLoaded: root.minding = text().trim() !== "off"
+  }
+  // Whether Do Not Disturb is on, as the shell saves it.
+  WatchedFile { id: quietFile; path: root.omarchyState + "/notifications/quiet.json" }
+
+  onOutChanged: if (!out && dog) act(function(d) { Brain.release(d) })
 
   Timer {
     id: clock
     interval: 100
     repeat: true
-    running: root.here && !root.covered && win.width >= Brain.DW
+    running: root.out && !root.covered && win.width >= Brain.DW
     onTriggered: root.tick()
   }
 
@@ -245,7 +284,7 @@ Item {
   // Before the screensaver's 150s, so the dog is seen dozing off.
   IdleMonitor {
     id: idle
-    enabled: root.here
+    enabled: root.out
     timeout: 120
     respectInhibitors: false
     onIsIdleChanged: if (!isIdle && clock.running) root.tick()
@@ -253,9 +292,12 @@ Item {
 
   IpcHandler {
     target: "desktop-dog"
-    function toggle(): void { if (root.here) root.here = false; else root.call() }
+    function toggle(): void { if (root.out) root.setHere(false); else root.call() }
     function call(): void { root.call() }
-    function away(): void { root.here = false }
+    function away(): void { root.setHere(false) }
+    function isHere(): string { return root.out ? "on" : "off" }
+    function dnd(value: string): string { return root.setMinding(value) }
+    function isDnd(): string { return root.minding ? "on" : "off" }
     function pet(): void { root.act(function(d) { Brain.pet(d) }) }
     function fetch(): void { root.act(function(d) { Brain.throwBall(d, root.env(), Math.random) }) }
     function bark(): void { root.bark() }
@@ -271,7 +313,7 @@ Item {
     function watching(value: string): string { return root.setWatching(value) }
     function isWatching(): string { return root.watching ? "on" : "off" }
     function status(): string {
-      return JSON.stringify({ here: root.here, covered: root.covered, mode: root.dog ? root.dog.mode : null,
+      return JSON.stringify({ here: root.out, sentAway: !root.here, dnd: root.disturbing, covered: root.covered, mode: root.dog ? root.dog.mode : null,
         x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle, pointer: hand.containsMouse, docking: root.docking, dock: dock.ledge,
         watching: root.watching, gaze: root.gaze(), polling: pointer.active && pointer.busy, facing: root.faceLeft ? "left" : "right", tilt: root.dog ? root.dog.tilt : 0 })
     }
@@ -280,7 +322,7 @@ Item {
   PanelWindow {
     id: win
     screen: root.homeScreen
-    visible: root.here && !root.covered && root.homeScreen !== null
+    visible: root.out && !root.covered && root.homeScreen !== null
     anchors { top: true; bottom: true; left: true; right: true }
     color: "transparent"
     surfaceFormat.opaque: false

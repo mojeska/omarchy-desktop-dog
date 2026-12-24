@@ -15,6 +15,9 @@ Clicks pass through everywhere except on the dog. When the dock comes out along 
 - **Click** to pet it, **drag** to pick it up, **double-click** to throw a ball.
 - **Tricks:** now and then it plays dead, stands on its hind legs, chases its tail, jumps, or runs
   and trips into a roll. Ask for one with `omarchy-shell desktop-dog trick dead|beg|spin|dash|jump`.
+- **Hide it** for a presentation or some peace with `omarchy-shell desktop-dog away`, and `call` it back.
+  It stays away until called, even after a restart. It also leaves by itself while a window is fullscreen or
+  Do Not Disturb is on; for the second, `omarchy-shell desktop-dog dnd off` keeps it around.
 - **Notifications** get two barks. Change it with `omarchy-shell desktop-dog barking on|silent|off`.
   It keeps quiet for notifications held back by Do Not Disturb, and while it's asleep or busy.
 - **The dock:** it hops on top when the dock comes out. The dock doesn't say when that is, so the
@@ -35,8 +38,14 @@ A hotkey to send it away or call it back, in `~/.config/hypr/bindings.lua`:
 
     o.bind("SUPER + ALT + D", "Desktop dog", "omarchy-shell desktop-dog toggle")
 
-Barking, dock and watching switches under Trigger > Toggle, in `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
+Switches for all of it under Trigger > Toggle, in `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
 
+    "trigger.toggle.dog": {"icon":"󰩃","label":"Dog"},
+    "trigger.toggle.dog.show": {"icon":"󰩃","label":"Show","checked":"[[ $(omarchy-shell desktop-dog isHere) == on ]]","action":"omarchy-shell desktop-dog call"},
+    "trigger.toggle.dog.hide": {"icon":"󰩃","label":"Hide","checked":"[[ $(omarchy-shell desktop-dog isHere) == off ]]","action":"omarchy-shell desktop-dog away"},
+    "trigger.toggle.dog-dnd": {"icon":"󰩃","label":"Dog Minds Do Not Disturb"},
+    "trigger.toggle.dog-dnd.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isDnd) == on ]]","action":"omarchy-shell desktop-dog dnd on"},
+    "trigger.toggle.dog-dnd.off": {"icon":"󰩃","label":"Off","checked":"[[ $(omarchy-shell desktop-dog isDnd) == off ]]","action":"omarchy-shell desktop-dog dnd off"},
     "trigger.toggle.dog-barking": {"icon":"󰩃","label":"Dog Barking"},
     "trigger.toggle.dog-barking.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isBarking) == on ]]","action":"omarchy-shell desktop-dog barking on"},
     "trigger.toggle.dog-barking.silent": {"icon":"󰩃","label":"Silent","checked":"[[ $(omarchy-shell desktop-dog isBarking) == silent ]]","action":"omarchy-shell desktop-dog barking silent"},
@@ -51,7 +60,7 @@ Barking, dock and watching switches under Trigger > Toggle, in `~/.config/omarch
 ## Remove
 
     omarchy plugin remove io.github.mojeska.desktop-dog
-    rm -f ~/.local/state/omarchy/settings/desktop-dog-{barking,docking,watching}
+    rm -f ~/.local/state/omarchy/settings/desktop-dog-{here,dnd,barking,docking,watching}
 
 Then take out any of the optional extras you added.
 
@@ -63,6 +72,8 @@ Then take out any of the optional extras you added.
   That file isn't a public interface, so an Omarchy update could stop the barking until this is updated.
 - **Typing:** it only knows that there is input while the pointer is still, and which window has focus.
   It never sees which keys you press, and nothing tells it where the text cursor is.
+- **Do Not Disturb** is read from `~/.local/state/omarchy/notifications/quiet.json`, which isn't a public
+  interface either.
 - **Your own bark:** replace `assets/bark.wav` with any short WAV.
 
 ## Development
