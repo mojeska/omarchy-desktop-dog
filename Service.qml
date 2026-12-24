@@ -1,0 +1,304 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import Quickshell.Wayland
+import qs.Commons
+import "Brain.js" as Brain
+import "Frames.js" as Frames
+
+Item {
+  id: root
+
+  property bool here: true
+  property string screenName: ""
+  readonly property var homeScreen: {
+    var all = Quickshell.screens
+    for (var i = 0; i < all.length; i++) if (all[i].name === screenName) return all[i]
+    return all.length > 0 ? all[0] : null
+  }
+
+  // A maximized window also sets hasFullscreen, so ask the windows themselves.
+  readonly property bool covered: {
+    var monitor = homeScreen ? Hyprland.monitorFor(homeScreen) : null
+    var workspace = monitor ? monitor.activeWorkspace : null
+    if (!workspace || !workspace.hasFullscreen) return false
+    var windows = Hyprland.toplevels.values
+    for (var i = 0; i < windows.length; i++) {
+      var w = windows[i]
+      if (w.workspace && w.workspace.id === workspace.id && w.wayland && w.wayland.fullscreen) return true
+    }
+    return false
+  }
+
+  // The dog itself is a plain object that Brain.js changes; show() copies what
+  // is drawn into these, so nothing repaints unless something really changed.
+  property var dog: null
+  property real dogX: 0
+  property real dogY: 0
+  property bool faceLeft: false
+  property var frame: Frames.ANIMS.sit[0]
+  property bool ballOut: false
+  property real ballX: 0
+  property real ballY: 0
+  property int hearts: 0
+  property double last: 0
+  property bool woofing: false
+
+  // "on", "silent" (barks without sound) or "off". Kept across restarts.
+  property string barking: "on"
+  property double heard: Date.now() / 1000
+  readonly property string omarchyState: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy"
+
+  function setBarking(value) {
+    if (["on", "silent", "off"].indexOf(value) < 0) return "Use on, silent or off"
+    barking = value
+    saved.setText(value + "\n")
+    return value
+  }
+
+  function bark() {
+    if (barking === "off" || !clock.running || !dog || hand.pressed) return false
+    var did = false
+    act(function(d) { did = Brain.bark(d, env()) })
+    if (did && barking === "on")
+      Quickshell.execDetached(["pw-play", "--volume", "0.6", Qt.resolvedUrl("assets/bark.wav").toString().replace("file://", "")])
+    return did
+  }
+
+  FileView {
+    id: saved
+    path: root.omarchyState + "/settings/desktop-dog-barking"
+    blockLoading: true
+    printErrors: false
+    onLoaded: {
+      var value = text().trim()
+      if (["on", "silent", "off"].indexOf(value) >= 0) root.barking = value
+    }
+  }
+
+  // The shell's list of notifications on screen. Ones held back by Do Not
+  // Disturb or fullscreen never get here. Only their times are used.
+  WatchedFile {
+    path: root.omarchyState + "/notifications/live.json"
+    onTextChanged: {
+      var latest = Brain.newest(text)
+      if (latest <= root.heard) return
+      root.heard = latest
+      // A burst gets one answer.
+      if (!quiet.running && root.bark()) quiet.start()
+    }
+  }
+  Timer { id: quiet; interval: 8000 }
+
+  function env() {
+    return { width: win.width, height: win.height, away: idle.isIdle, still: Style.reduceMotion }
+  }
+
+  function show() {
+    if (!dog) return
+    var pose = Brain.pose(dog)
+    frame = Frames.ANIMS[pose.anim][pose.frame]
+    woofing = pose.anim === "bark" && pose.frame === 1
+    dogX = Math.round(dog.x)
+    dogY = Math.round(dog.y)
+    faceLeft = dog.dir < 0
+    var b = dog.ball
+    if (b) {
+      var mouth = frame.mouth[0] * Brain.SCALE
+      ballX = Math.round(b.carried ? dogX + (faceLeft ? Brain.DW - mouth : mouth) - Brain.BALL / 2 : b.x)
+      ballY = Math.round(b.carried ? dogY + frame.mouth[1] * Brain.SCALE - Brain.BALL / 2 : b.y)
+    }
+    ballOut = !!b
+    hearts = dog.hearts
+    clock.interval = Brain.interval(dog, env())
+  }
+
+  function tick() {
+    if (win.width < Brain.DW || win.height < Brain.DH) return
+    if (!dog) dog = Brain.create(env())
+    var now = Date.now()
+    // Capped, so a suspended laptop doesn't come back to one enormous step.
+    var dt = Math.min(Math.max(0, now - last) / 1000, clock.interval * 2 / 1000)
+    last = now
+    Brain.step(dog, dt, env(), Math.random)
+    show()
+  }
+
+  // Do something to the dog and show it at once.
+  function act(change) {
+    if (!dog) return
+    change(dog)
+    last = Date.now()
+    show()
+    if (clock.running) clock.restart()
+  }
+
+  function call() {
+    var focused = Hyprland.focusedMonitor
+    if (focused) screenName = focused.name
+    here = true
+  }
+
+  onHereChanged: if (!here && dog) act(function(d) { Brain.release(d) })
+
+  Timer {
+    id: clock
+    interval: 100
+    repeat: true
+    running: root.here && !root.covered && win.width >= Brain.DW
+    onTriggered: root.tick()
+  }
+
+  // Before the screensaver's 150s, so the dog is seen dozing off.
+  IdleMonitor {
+    id: idle
+    enabled: root.here
+    timeout: 120
+    respectInhibitors: false
+    onIsIdleChanged: if (!isIdle && clock.running) root.tick()
+  }
+
+  IpcHandler {
+    target: "desktop-dog"
+    function toggle(): void { if (root.here) root.here = false; else root.call() }
+    function call(): void { root.call() }
+    function away(): void { root.here = false }
+    function pet(): void { root.act(function(d) { Brain.pet(d) }) }
+    function fetch(): void { root.act(function(d) { Brain.throwBall(d, root.env(), Math.random) }) }
+    function bark(): void { root.bark() }
+    function barking(value: string): string { return root.setBarking(value) }
+    function isBarking(): string { return root.barking }
+    function status(): string {
+      return JSON.stringify({ here: root.here, covered: root.covered, mode: root.dog ? root.dog.mode : null,
+        x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle })
+    }
+  }
+
+  PanelWindow {
+    id: win
+    screen: root.homeScreen
+    visible: root.here && !root.covered && root.homeScreen !== null
+    anchors { top: true; bottom: true; left: true; right: true }
+    color: "transparent"
+    surfaceFormat.opaque: false
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.namespace: "desktop-dog"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    // Only the dog takes clicks; everything else goes to what is underneath.
+    mask: Region { item: body }
+
+    Item {
+      id: body
+      x: root.dogX
+      y: root.dogY
+      width: Brain.DW
+      height: Brain.DH
+
+      Item {
+        anchors.fill: parent
+        clip: true
+        transform: Scale { origin.x: Brain.DW / 2; xScale: root.faceLeft ? -1 : 1 }
+
+        Image {
+          source: Qt.resolvedUrl("assets/dog.png")
+          x: -root.frame.i * Brain.DW
+          width: Frames.COUNT * Brain.DW
+          height: Brain.DH
+          smooth: false
+        }
+        Rectangle {
+          visible: !!root.frame.tag
+          x: root.frame.tag ? root.frame.tag[0] * Brain.SCALE : 0
+          y: root.frame.tag ? root.frame.tag[1] * Brain.SCALE : 0
+          width: 2 * Brain.SCALE
+          height: 2 * Brain.SCALE
+          color: Color.accent
+        }
+      }
+
+      MouseArea {
+        id: hand
+        anchors.fill: parent
+        cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+        property bool dragging: false
+        property bool moved: false
+        property point start
+        property point grip
+
+        onPressed: function(mouse) {
+          grip = Qt.point(mouse.x, mouse.y)
+          start = mapToItem(win.contentItem, mouse.x, mouse.y)
+          moved = false
+        }
+        onPositionChanged: function(mouse) {
+          if (!pressed) return
+          var p = mapToItem(win.contentItem, mouse.x, mouse.y)
+          if (!dragging && Math.abs(p.x - start.x) + Math.abs(p.y - start.y) < 8) return
+          if (!dragging) { dragging = true; moved = true; root.act(function(d) { Brain.grab(d) }) }
+          var grip = hand.grip
+          root.dog && Brain.moveTo(root.dog, p.x - grip.x, p.y - grip.y, root.env())
+          root.show()
+        }
+        function drop() {
+          if (!dragging) return
+          dragging = false
+          root.act(function(d) { Brain.release(d) })
+        }
+        onReleased: drop()
+        onCanceled: drop()
+        onClicked: if (!moved) root.act(function(d) { Brain.pet(d) })
+        onDoubleClicked: root.act(function(d) { Brain.throwBall(d, root.env(), Math.random) })
+      }
+    }
+
+    Image {
+      visible: root.woofing
+      source: Qt.resolvedUrl("assets/woof.png")
+      mirror: root.faceLeft
+      x: root.dogX + (root.faceLeft ? -8 : Brain.DW + 2)
+      y: root.dogY + 12
+      width: 6
+      height: 18
+      smooth: false
+    }
+
+    Image {
+      visible: root.ballOut
+      source: Qt.resolvedUrl("assets/ball.png")
+      x: root.ballX
+      y: root.ballY
+      width: Brain.BALL
+      height: Brain.BALL
+      smooth: false
+    }
+
+    Image {
+      id: heart
+      property real rise: 0
+      source: Qt.resolvedUrl("assets/heart.png")
+      x: root.dogX + (root.faceLeft ? 8 : Brain.DW - 8 - width)
+      y: root.dogY - 8 - rise
+      width: 14
+      height: 14
+      smooth: false
+      opacity: 0
+
+      Connections {
+        target: root
+        function onHeartsChanged() { if (root.hearts > 0) floating.restart() }
+      }
+      SequentialAnimation {
+        id: floating
+        PropertyAction { target: heart; property: "rise"; value: 0 }
+        PropertyAction { target: heart; property: "opacity"; value: 1 }
+        NumberAnimation { target: heart; property: "rise"; to: 22; duration: Style.duration(700); easing.type: Easing.OutCubic }
+        PauseAnimation { duration: 300 }
+        NumberAnimation { target: heart; property: "opacity"; to: 0; duration: Style.duration(250) }
+      }
+    }
+  }
+}

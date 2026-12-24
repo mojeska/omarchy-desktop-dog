@@ -1,0 +1,174 @@
+.pragma library
+// The dog's behaviour. No QML in here, so it can be tested with node.
+// x, y are the sprite's top left corner in logical pixels.
+
+var SCALE = 2, DW = 92, DH = 68, BALL = 12
+var GRAVITY = 1800, WALK = 38, RUN = 210
+
+function floorY(env) { return Math.max(0, env.height - DH) }
+function maxX(env) { return Math.max(0, env.width - DW) }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
+
+function create(env) {
+  return { x: maxX(env) * 0.7, y: floorY(env), vy: 0, dir: -1, mode: "sit", left: 5,
+           age: 0, target: 0, home: 0, ball: null, hearts: 0 }
+}
+
+function set(d, mode, secs) { d.mode = mode; d.left = secs; d.age = 0 }
+
+function busy(d) {
+  return d.mode === "held" || d.mode === "fall" || d.mode === "chase" || d.mode === "fetch"
+}
+
+// How long the view may wait before the next step, in ms.
+function interval(d, env) {
+  if (d.ball || d.mode === "walk" || busy(d)) return 33
+  if (d.mode === "happy" || d.mode === "scratch") return 130
+  if (d.mode === "bark") return 60
+  if (d.mode === "sleep") return 1200
+  return 250
+}
+
+function choose(d, env, rand) {
+  var rest = d.mode === "sit" || d.mode === "stand"
+  var r = rand()
+  // Something small, then a long rest, so it never fidgets for long.
+  if (!rest) return set(d, r < 0.65 ? "sit" : "stand", 8 + rand() * 25)
+  if (r < 0.40 && !env.still) {
+    var reach = (rand() - 0.5) * 900
+    d.target = clamp(d.x + reach, 0, maxX(env))
+    d.dir = d.target < d.x ? -1 : 1
+    return set(d, "walk", 60)
+  }
+  if (r < 0.58) return set(d, "wag", 2 + rand() * 2)
+  if (r < 0.74) return set(d, "sniff", 2 + rand() * 3)
+  if (r < 0.86) return set(d, "scratch", 1.5 + rand() * 1.5)
+  set(d, "yawn", 1.6)
+}
+
+function runTo(d, tx, speed, dt) {
+  var gap = tx - d.x
+  if (Math.abs(gap) > 1) d.dir = gap < 0 ? -1 : 1
+  if (Math.abs(gap) <= speed * dt) { d.x = tx; return true }
+  d.x += d.dir * speed * dt
+  return false
+}
+
+function stepBall(d, dt, env) {
+  var b = d.ball, ground = env.height - BALL
+  if (!b || b.carried) return
+  b.vy += GRAVITY * dt
+  b.x += b.vx * dt
+  b.y += b.vy * dt
+  if (b.x < 0 || b.x > env.width - BALL) { b.vx = -b.vx * 0.6; b.x = clamp(b.x, 0, Math.max(0, env.width - BALL)) }
+  if (b.y >= ground) {
+    b.y = ground
+    b.vy = b.vy > 120 ? -b.vy * 0.55 : 0
+    b.vx *= b.vy === 0 ? Math.max(0, 1 - 4 * dt) : 0.75
+    if (Math.abs(b.vx) < 6) b.vx = 0
+  }
+}
+
+function step(d, dt, env, rand) {
+  d.age += dt
+  d.left -= dt
+  d.x = clamp(d.x, 0, maxX(env))
+  if (d.mode !== "held" && d.mode !== "fall") d.y = floorY(env)
+  stepBall(d, dt, env)
+
+  if (d.mode === "held") return
+  if (d.mode === "fall") {
+    d.vy += GRAVITY * dt
+    d.y += d.vy * dt
+    if (d.y >= floorY(env)) { d.y = floorY(env); d.vy = 0; set(d, "wag", 1.5) }
+    return
+  }
+  if (d.mode === "chase") {
+    if (!d.ball) return set(d, "stand", 3)
+    var b = d.ball
+    // Stand so the mouth, not the middle, meets the ball.
+    var side = b.x + BALL / 2 < d.x + DW / 2 ? -1 : 1
+    var want = clamp(b.x + BALL / 2 - DW / 2 - side * 36, 0, maxX(env))
+    var there = runTo(d, want, RUN, dt)
+    if (there && b.vy === 0 && Math.abs(b.vx) < 60) { b.carried = true; set(d, "fetch", 60) }
+    return
+  }
+  if (d.mode === "fetch") {
+    if (runTo(d, clamp(d.home, 0, maxX(env)), RUN * 0.8, dt)) { d.ball = null; pet(d) }
+    return
+  }
+
+  if (env.away) {
+    if (d.mode !== "sleep" && (d.mode !== "yawn" || d.left <= 0)) {
+      if (d.mode === "yawn") set(d, "sleep", 0)
+      else set(d, "yawn", 1.6)
+    }
+    return
+  }
+  if (d.mode === "sleep") return set(d, "wag", 3)
+  if (d.mode === "walk") {
+    if (env.still || runTo(d, clamp(d.target, 0, maxX(env)), WALK, dt)) choose(d, env, rand)
+    return
+  }
+  if (d.left <= 0) choose(d, env, rand)
+}
+
+function pet(d) {
+  if (busy(d) && d.mode !== "fetch") return
+  d.hearts++
+  set(d, "happy", 2)
+}
+
+// Two barks. False if it is asleep or has its paws full.
+function bark(d, env) {
+  if (env.away || busy(d) || d.ball || d.mode === "sleep" || d.mode === "bark") return false
+  set(d, "bark", 1.2)
+  return true
+}
+
+// When the latest notification in the shell's list arrived, in seconds; 0 if none.
+function newest(text) {
+  var rows
+  try { rows = JSON.parse(text) } catch (e) { return 0 }
+  if (!Array.isArray(rows)) return 0
+  return rows.reduce(function(max, row) {
+    var ts = row ? Number(row.ts) : 0
+    return isFinite(ts) ? Math.max(max, ts) : max
+  }, 0)
+}
+
+function grab(d) { d.ball = null; d.vy = 0; set(d, "held", 0) }
+function moveTo(d, x, y, env) { d.x = clamp(x, 0, maxX(env)); d.y = clamp(y, 0, floorY(env)) }
+function release(d) { if (d.mode === "held") { d.vy = 0; set(d, "fall", 0) } }
+
+function throwBall(d, env, rand) {
+  if (busy(d) || d.ball) return
+  // Towards whichever side has more room.
+  var way = d.x + DW / 2 < env.width / 2 ? 1 : -1
+  d.dir = way
+  d.home = d.x
+  d.ball = { x: clamp(d.x + DW / 2 + way * 20, 0, Math.max(0, env.width - BALL)), y: d.y,
+             vx: way * (380 + rand() * 260), vy: -620, carried: false }
+  set(d, "chase", 60)
+}
+
+// Which animation, and which of its frames, to show.
+function pose(d) {
+  function f(anim, fps, n) { return { anim: anim, frame: Math.floor(d.age * fps) % n } }
+  switch (d.mode) {
+  case "walk": return f("walk", 7, 4)
+  case "chase": case "fetch": return f("run", 8, 2)
+  case "wag": return f("wag", 4, 4)
+  case "sniff": return f("sniff", 2, 2)
+  case "scratch": return f("scratch", 7.5, 2)
+  case "yawn": return f("yawn", 1.5, 2)
+  case "sleep": return f("sleep", 0.8, 2)
+  case "happy": return f("happy", 7.5, 2)
+  case "bark": return { anim: "bark", frame: d.age < 1 && d.age % 0.5 < 0.25 ? 1 : 0 }
+  case "held": return f("held", 4, 2)
+  case "fall": return { anim: "held", frame: 0 }
+  // A short blink every few seconds.
+  case "sit": return { anim: "sit", frame: d.age % 5 > 4.7 ? 1 : 0 }
+  default: return { anim: "stand", frame: d.age % 5 > 4.7 ? 1 : 0 }
+  }
+}

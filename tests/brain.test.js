@@ -1,0 +1,86 @@
+const test = require("node:test"), assert = require("node:assert"), fs = require("fs"), vm = require("vm")
+function load() {
+  const c = vm.createContext({ Math })
+  vm.runInContext(fs.readFileSync(__dirname + "/../Brain.js", "utf8").replace(".pragma library", ""), c)
+  return c
+}
+const B = load()
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647 }
+const env = (o) => Object.assign({ width: 1280, height: 800, away: false, still: false }, o)
+const floor = 800 - B.DH
+function run(d, e, secs, r, each) {
+  for (let t = 0; t < secs;) { const dt = B.interval(d, e) / 1000; B.step(d, dt, e, r); t += dt; if (each) each(d) }
+}
+
+test("an hour alone: stays on the floor, on screen, and does everything", () => {
+  const d = B.create(env()), seen = new Set(); let moving = 0, total = 0
+  run(d, env(), 3600, rng(7), d => {
+    seen.add(d.mode); total++
+    assert.ok(d.x >= 0 && d.x <= 1280 - B.DW, "x " + d.x); assert.equal(d.y, floor)
+  })
+  for (const m of ["stand", "sit", "walk", "wag", "sniff", "scratch", "yawn"]) assert.ok(seen.has(m), m)
+  assert.ok(!seen.has("sleep"))
+})
+test("mostly rests rather than walks", () => {
+  const d = B.create(env()); let walk = 0
+  for (let t = 0; t < 3600;) { const dt = B.interval(d, env()) / 1000; if (d.mode === "walk") walk += dt; B.step(d, dt, env(), rng(t + 3)); t += dt }
+  assert.ok(walk < 3600 * 0.4, "walked " + walk)
+})
+test("petting: happy, one heart, then calms down", () => {
+  const d = B.create(env()); B.pet(d); assert.equal(d.mode, "happy"); assert.equal(d.hearts, 1)
+  run(d, env(), 4, rng(1)); assert.notEqual(d.mode, "happy")
+})
+test("held stays where it is put; released falls to the floor", () => {
+  const d = B.create(env()); B.grab(d); B.moveTo(d, 300, 100, env())
+  run(d, env(), 5, rng(1)); assert.equal(d.mode, "held"); assert.equal(d.y, 100)
+  B.release(d); assert.equal(d.mode, "fall")
+  run(d, env(), 3, rng(1)); assert.equal(d.y, floor)
+})
+test("cannot be dragged off screen", () => {
+  const d = B.create(env()); B.grab(d); B.moveTo(d, -500, 5000, env())
+  assert.equal(d.x, 0); assert.equal(d.y, floor)
+})
+for (const x of [0, 600, 1200]) test("fetches a ball thrown from x=" + x, () => {
+  const d = B.create(env()); d.x = x; B.throwBall(d, env(), rng(5)); assert.ok(d.ball)
+  let carried = false
+  run(d, env(), 25, rng(5), d => { if (d.ball) { carried = carried || d.ball.carried; assert.ok(d.ball.x >= 0 && d.ball.x <= 1280) } })
+  assert.ok(carried); assert.equal(d.ball, null); assert.equal(d.hearts, 1); assert.ok(d.x < 1280 - B.DW + 1)
+})
+test("picked up mid-fetch: the ball goes away", () => {
+  const d = B.create(env()); B.throwBall(d, env(), rng(5)); run(d, env(), 0.5, rng(5)); B.grab(d)
+  assert.equal(d.ball, null); assert.equal(d.mode, "held")
+})
+test("sleeps when away, stays asleep, perks up on return", () => {
+  const d = B.create(env()), a = env({ away: true }); run(d, a, 60, rng(2)); assert.equal(d.mode, "sleep")
+  run(d, a, 3600, rng(2)); assert.equal(d.mode, "sleep"); assert.ok(B.interval(d, a) >= 1000)
+  B.step(d, 0.1, env(), rng(2)); assert.equal(d.mode, "wag")
+})
+test("away mid-fetch: finishes the fetch, then sleeps", () => {
+  const d = B.create(env()); B.throwBall(d, env(), rng(5)); run(d, env({ away: true }), 60, rng(5))
+  assert.equal(d.ball, null); assert.equal(d.mode, "sleep")
+})
+test("screen shrinks: comes back on screen and to the new floor", () => {
+  const d = B.create(env()); d.x = 1200; const s = env({ width: 800, height: 600 })
+  run(d, s, 5, rng(3)); assert.ok(d.x <= 800 - B.DW); assert.equal(d.y, 600 - B.DH)
+})
+test("animations off: never wanders", () => {
+  const d = B.create(env()), s = env({ still: true }), x = d.x; run(d, s, 1800, rng(9)); assert.equal(d.x, x)
+})
+test("ticks are slow at rest, smooth when moving", () => {
+  const d = B.create(env()); d.mode = "sit"; assert.ok(B.interval(d, env()) >= 200)
+  d.mode = "walk"; assert.ok(B.interval(d, env()) <= 34)
+})
+test("barks twice at a notification, then settles", () => {
+  const d = B.create(env()); assert.equal(B.bark(d, env()), true); assert.equal(d.mode, "bark")
+  let open = 0, was = 0
+  for (let t = 0; t < 1.2; t += 0.02) { const f = B.pose(d).frame; if (d.mode === "bark" && f && !was) open++; was = f; B.step(d, 0.02, env(), rng(4)) }
+  assert.equal(open, 2); run(d, env(), 2, rng(4)); assert.notEqual(d.mode, "bark")
+})
+test("doesn't bark when asleep, away, held, fetching or already barking", () => {
+  for (const m of ["sleep", "held", "fall", "chase", "fetch", "bark"]) { const d = B.create(env()); d.mode = m; assert.equal(B.bark(d, env()), false, m); assert.equal(d.mode, m) }
+  assert.equal(B.bark(B.create(env()), env({ away: true })), false)
+})
+test("newest notification time: tolerates junk", () => {
+  assert.equal(B.newest('[{"ts":5},{"ts":9.5},{"ts":7}]'), 9.5)
+  for (const t of ["", "[]", "{}", "null", "[null]", '[{"ts":"x"}]', "[{\"ts\":"]) assert.equal(B.newest(t), 0, t)
+})

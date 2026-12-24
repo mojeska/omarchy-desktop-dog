@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.mojeska.desktop-dog",
+  "name": "Desktop Dog",
+  "version": "1.0.0",
+  "author": "mojeska",
+  "description": "A little dog that lives on the bottom edge of the screen. Click to pet, drag to pick up, double-click to throw a ball.",
+  "kinds": ["service"],
+  "entryPoints": { "service": "Service.qml" }
+}
