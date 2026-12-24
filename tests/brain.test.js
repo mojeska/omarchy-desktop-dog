@@ -126,3 +126,49 @@ test("every pose exists in the sprite sheet", () => {
   for (const mode of ["held","fall","chase","fetch","walk","wag","sniff","scratch","yawn","sleep","happy","bark","sit","stand","trip","roll",...TRICKS])
     for (let age = 0; age < 12; age += 0.05) { const p = B.pose({ mode, age, left: 12 - age }); assert.ok(c.ANIMS[p.anim] && c.ANIMS[p.anim][p.frame], mode + JSON.stringify(p)) }
 })
+// The dock: a ledge along the bottom of the screen that comes and goes.
+const dock = { x0: 440, x1: 840, y: 746 }, docked = (o) => env(Object.assign({ ledge: dock }, o)), top = dock.y - B.DH
+const mid = (d) => d.x + B.DW / 2, overDock = (d) => mid(d) > dock.x0 - 27 && mid(d) < dock.x1 + 27
+test("dock appears underneath: hops on top; dock goes: hops down", () => {
+  const d = B.create(env()); d.x = 600; d.left = 100; let peak = d.y
+  run(d, docked(), 1, rng(2), d => { peak = Math.min(peak, d.y) })
+  assert.equal(d.y, top); assert.ok(peak < top - 5, "an arc, not a slide"); assert.equal(d.mode, "sit")
+  run(d, env(), 1, rng(2)); assert.equal(d.y, floor)
+})
+test("dock appears beside it: stays put", () => {
+  const d = B.create(env()); d.x = 100; d.left = 100; run(d, docked(), 1, rng(2)); assert.equal(d.y, floor); assert.equal(d.x, 100)
+})
+test("walks up, over and down the far side", () => {
+  for (const [from, to] of [[100, 1100], [1100, 100]]) {
+    const d = B.create(env()); d.x = from; d.mode = "walk"; d.target = to; d.dir = to > from ? 1 : -1; let on = 0, infront = 0
+    for (let t = 0; t < 40 && d.mode === "walk"; t += 0.033) { B.step(d, 0.033, docked(), rng(2)); if (!d.hop) { if (d.y === top) on++; else if (overDock(d)) infront++ } }
+    assert.ok(on > 100); assert.ok(infront <= 2, "in front " + infront); assert.ok(Math.abs(d.x - to) < 2)
+  }
+})
+test("hours with the dock out: never settles in front of it, never stuck hopping", () => {
+  const d = B.create(env()), r = rng(21); let hops = 0, was = false
+  run(d, docked(), 4 * 3600, r, d => {
+    if (d.hop && !was) hops++; was = !!d.hop
+    if (!d.hop && ["sit", "stand", "wag", "beg", "dead"].includes(d.mode) && d.age > 0.3) assert.equal(d.y, overDock(d) ? top : floor, d.mode + " " + d.x)
+    assert.ok(d.x >= 0 && d.x <= 1280 - B.DW)
+  })
+  assert.ok(hops > 10 && hops < 2000, "hops " + hops)
+})
+for (let x = 0; x <= 1188; x += 54) test("fetches with the dock out, from x=" + x, () => {
+  for (let s = 1; s < 12; s++) { const d = B.create(env()); d.x = x; run(d, docked(), 1, rng(s)); B.throwBall(d, docked(), rng(s)); assert.ok(d.ball); run(d, docked(), 25, rng(s)); assert.equal(d.ball, null, "seed " + s) }
+})
+test("dropped above the dock lands on it; dropped in front climbs up", () => {
+  for (const y of [100, floor]) { const d = B.create(env()); B.grab(d); B.moveTo(d, 600, y, docked()); B.release(d); run(d, docked(), 2, rng(1)); assert.equal(d.y, top) }
+})
+test("a dock as wide as the screen, or coming and going, does no harm", () => {
+  const wide = env({ ledge: { x0: 5, x1: 1275, y: 746 } }), d = B.create(env()), r = rng(8)
+  for (let i = 0; i < 400; i++) { run(d, i % 2 ? wide : env(), 3, r); assert.ok(d.x >= 0 && d.x <= 1280 - B.DW && d.y <= floor) }
+})
+test("asleep when the dock moves: stays asleep", () => {
+  const d = B.create(env()); d.x = 600; run(d, env({ away: true }), 60, rng(2)); run(d, docked({ away: true }), 3, rng(2)); assert.equal(d.mode, "sleep"); assert.equal(d.y, top)
+})
+test("sits facing either way", () => {
+  const d = B.create(env()), n = { "-1": 0, 1: 0 }; let was = ""
+  run(d, env(), 4 * 3600, rng(5), d => { if (d.mode === "sit" && was !== "sit") n[d.dir]++; was = d.mode })
+  assert.ok(Math.min(n[-1], n[1]) > 0.35 * (n[-1] + n[1]), JSON.stringify(n))
+})

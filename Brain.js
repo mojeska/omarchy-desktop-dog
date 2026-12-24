@@ -5,16 +5,75 @@
 var SCALE = 2, DW = 92, DH = 84, BALL = 12
 var GRAVITY = 1800, WALK = 38, RUN = 210
 var ROLL = 1.1, HOP = 0.8
+// Getting on or off a ledge: how long it takes, and how far the middle of the
+// dog ends up inside or outside the end of it.
+var CLIMB = 0.42, INSIDE = 16, OUTSIDE = 30
 // How long each trick lasts, in seconds. A dash ends when it trips.
 var TRICKS = { dead: 5.5, beg: 3.2, spin: 2.7, dash: 60, jump: HOP * 3 }
 
 function floorY(env) { return Math.max(0, env.height - DH) }
 function maxX(env) { return Math.max(0, env.width - DW) }
+
+// env.ledge, when there is one, is something to stand on along the bottom of
+// the screen: { x0, x1, y }, y being its top.
+
+// The stretch around each end of the ledge where the dog would be half on and
+// half off, as [from, to] in x. It passes these in a hop and never stops there.
+function ends(env) {
+  var l = env.ledge, half = DW / 2
+  if (!l || l.x1 - l.x0 < DW) return []
+  return [{ lo: l.x0 - OUTSIDE - half, hi: l.x0 + INSIDE - half, inside: 1 },
+          { lo: l.x1 - INSIDE - half, hi: l.x1 + OUTSIDE - half, inside: -1 }]
+}
+
+function endAt(x, env) {
+  var all = ends(env)
+  for (var i = 0; i < all.length; i++) if (x > all[i].lo + 0.01 && x < all[i].hi - 0.01) return all[i]
+  return null
+}
+
+// Which side of an end to come out on: the way asked for, if that is on screen.
+function past(end, dir, env) {
+  var x = dir > 0 ? end.hi : end.lo
+  if (x < 0 || x > maxX(env)) x = end.inside > 0 ? end.hi : end.lo
+  return x
+}
+
+// Where to stand on the way to x: x itself, unless that is half off the ledge.
+function legal(x, env) {
+  x = clamp(x, 0, maxX(env))
+  var end = endAt(x, env)
+  return end ? clamp(past(end, x - end.lo < end.hi - x ? -1 : 1, env), 0, maxX(env)) : x
+}
+
+// The top of whatever is under the dog at x.
+function groundY(x, env) {
+  var all = ends(env)
+  return all.length && x >= all[0].hi - 0.02 && x <= all[1].lo + 0.02 ? env.ledge.y - DH : floorY(env)
+}
+
+function startHop(d, x, env) {
+  d.hop = { age: 0, x0: d.x, y0: d.y, x1: x, y1: groundY(x, env) }
+}
+
+function stepHop(d, dt, env) {
+  var h = d.hop
+  h.age += dt
+  var t = Math.min(1, h.age / CLIMB)
+  // The dock may have gone, or the screen changed, since it took off.
+  h.x1 = clamp(h.x1, 0, maxX(env))
+  h.y1 = groundY(h.x1, env)
+  d.x = h.x0 + (h.x1 - h.x0) * t
+  d.y = h.y0 + (h.y1 - h.y0) * t - 4 * t * (1 - t) * (h.y1 < h.y0 ? 34 : 14)
+  if (t >= 1) { d.x = h.x1; d.y = h.y1; d.hop = null }
+}
+
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
 
 function create(env) {
   return { x: maxX(env) * 0.7, y: floorY(env), vy: 0, dir: -1, mode: "sit", left: 5,
-           age: 0, target: 0, home: 0, ball: null, hearts: 0 }
+           age: 0, target: 0, home: 0, ball: null, hearts: 0, hop: null,
+           width: env.width, height: env.height }
 }
 
 function set(d, mode, secs) { d.mode = mode; d.left = secs; d.age = 0 }
@@ -25,7 +84,7 @@ function busy(d) {
 
 // How long the view may wait before the next step, in ms.
 function interval(d, env) {
-  if (d.ball || d.mode === "walk" || d.mode === "dash" || d.mode === "roll" || d.mode === "jump" || busy(d)) return 33
+  if (d.ball || d.hop || d.mode === "walk" || d.mode === "dash" || d.mode === "roll" || d.mode === "jump" || busy(d)) return 33
   if (d.mode === "happy" || d.mode === "scratch") return 130
   if (d.mode === "bark") return 60
   if (d.mode === "spin" || d.mode === "trip") return 100
@@ -38,10 +97,14 @@ function choose(d, env, rand) {
   var rest = d.mode === "sit" || d.mode === "stand"
   var r = rand()
   // Something small, then a long rest, so it never fidgets for long.
-  if (!rest) return set(d, r < 0.65 ? "sit" : "stand", 8 + rand() * 25)
+  if (!rest) {
+    // Either way round, whichever way it was going.
+    d.dir = rand() < 0.5 ? -1 : 1
+    return set(d, r < 0.65 ? "sit" : "stand", 8 + rand() * 25)
+  }
   if (r < 0.36 && !env.still) {
     var reach = (rand() - 0.5) * 900
-    d.target = clamp(d.x + reach, 0, maxX(env))
+    d.target = legal(d.x + reach, env)
     d.dir = d.target < d.x ? -1 : 1
     return set(d, "walk", 60)
   }
@@ -60,7 +123,7 @@ function trick(d, name, env, rand) {
   if (name === "dash") {
     // Off towards the roomier side, leaving space to roll.
     d.dir = d.x < maxX(env) / 2 ? 1 : -1
-    d.target = clamp(d.x + d.dir * (220 + rand() * 200), 0, maxX(env))
+    d.target = legal(d.x + d.dir * (220 + rand() * 200), env)
   }
   set(d, name, TRICKS[name])
   return true
@@ -82,8 +145,9 @@ function runTo(d, tx, speed, dt) {
 }
 
 function stepBall(d, dt, env) {
-  var b = d.ball, ground = env.height - BALL
+  var b = d.ball, l = env.ledge
   if (!b || b.carried) return
+  var ground = (l && b.x + BALL / 2 > l.x0 && b.x + BALL / 2 < l.x1 ? l.y : env.height) - BALL
   b.vy += GRAVITY * dt
   b.x += b.vx * dt
   b.y += b.vy * dt
@@ -97,17 +161,32 @@ function stepBall(d, dt, env) {
 }
 
 function step(d, dt, env, rand) {
+  stepBall(d, dt, env)
+  // Whatever it was doing waits while it hops.
+  if (d.hop) return stepHop(d, dt, env)
   d.age += dt
   d.left -= dt
   d.x = clamp(d.x, 0, maxX(env))
-  if (d.mode !== "held" && d.mode !== "fall") d.y = floorY(env)
-  stepBall(d, dt, env)
+  if (d.mode !== "held" && d.mode !== "fall") {
+    var end = endAt(d.x, env), ground = groundY(d.x, env)
+    if (end) {
+      var moving = d.mode === "walk" || d.mode === "dash" || d.mode === "chase" || d.mode === "fetch"
+      return startHop(d, past(end, moving ? d.dir : end.inside, env), env)
+    }
+    // A step this small is the screen changing size, not something to climb.
+    if (Math.abs(d.y - ground) > 8 && env.width === d.width && env.height === d.height) return startHop(d, d.x, env)
+    d.y = ground
+  }
+  d.width = env.width
+  d.height = env.height
 
   if (d.mode === "held") return
   if (d.mode === "fall") {
     d.vy += GRAVITY * dt
     d.y += d.vy * dt
-    if (d.y >= floorY(env)) { d.y = floorY(env); d.vy = 0; set(d, "wag", 1.5) }
+    var under = groundY(d.x, env)
+    // Let go in front of the ledge, it is left low and climbs up.
+    if (d.y >= under) { if (d.y - under < 40) d.y = under; d.vy = 0; set(d, "wag", 1.5) }
     return
   }
   if (d.mode === "chase") {
@@ -115,13 +194,13 @@ function step(d, dt, env, rand) {
     var b = d.ball
     // Stand so the mouth, not the middle, meets the ball.
     var side = b.x + BALL / 2 < d.x + DW / 2 ? -1 : 1
-    var want = clamp(b.x + BALL / 2 - DW / 2 - side * 36, 0, maxX(env))
+    var want = legal(b.x + BALL / 2 - DW / 2 - side * 36, env)
     var there = runTo(d, want, RUN, dt)
     if (there && b.vy === 0 && Math.abs(b.vx) < 60) { b.carried = true; set(d, "fetch", 60) }
     return
   }
   if (d.mode === "fetch") {
-    if (runTo(d, clamp(d.home, 0, maxX(env)), RUN * 0.8, dt)) { d.ball = null; pet(d) }
+    if (runTo(d, legal(d.home, env), RUN * 0.8, dt)) { d.ball = null; pet(d) }
     return
   }
 
@@ -134,7 +213,7 @@ function step(d, dt, env, rand) {
   }
   if (d.mode === "sleep") return set(d, "wag", 3)
   if (d.mode === "dash") {
-    if (runTo(d, clamp(d.target, 0, maxX(env)), RUN, dt)) set(d, "trip", 0.3)
+    if (runTo(d, legal(d.target, env), RUN, dt)) set(d, "trip", 0.3)
     return
   }
   if (d.mode === "trip") {
@@ -148,7 +227,7 @@ function step(d, dt, env, rand) {
     return
   }
   if (d.mode === "walk") {
-    if (env.still || runTo(d, clamp(d.target, 0, maxX(env)), WALK, dt)) choose(d, env, rand)
+    if (env.still || runTo(d, legal(d.target, env), WALK, dt)) choose(d, env, rand)
     return
   }
   if (d.left <= 0) choose(d, env, rand)
@@ -178,7 +257,7 @@ function newest(text) {
   }, 0)
 }
 
-function grab(d) { d.ball = null; d.vy = 0; set(d, "held", 0) }
+function grab(d) { d.ball = null; d.hop = null; d.vy = 0; set(d, "held", 0) }
 function moveTo(d, x, y, env) { d.x = clamp(x, 0, maxX(env)); d.y = clamp(y, 0, floorY(env)) }
 function release(d) { if (d.mode === "held") { d.vy = 0; set(d, "fall", 0) } }
 
@@ -196,6 +275,7 @@ function throwBall(d, env, rand) {
 // Which animation, and which of its frames, to show.
 function pose(d) {
   function f(anim, fps, n) { return { anim: anim, frame: Math.floor(d.age * fps) % n } }
+  if (d.hop && d.mode !== "sleep") return { anim: "jump", frame: 1 }
   switch (d.mode) {
   case "walk": return f("walk", 7, 4)
   case "chase": case "fetch": return f("run", 8, 2)

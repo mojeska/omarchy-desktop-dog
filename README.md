@@ -4,7 +4,7 @@
 
 A little Brittany that lives on the bottom edge of your screen, as a plugin for the Omarchy shell.
 It wanders, sits, sniffs and scratches, naps when you're away, and hides when a window is fullscreen.
-Clicks pass through everywhere except on the dog.
+Clicks pass through everywhere except on the dog. When the dock comes out along the bottom, it hops on top.
 
 ## Install
 
@@ -17,6 +17,9 @@ Clicks pass through everywhere except on the dog.
   and trips into a roll. Ask for one with `omarchy-shell desktop-dog trick dead|beg|spin|dash|jump`.
 - **Notifications** get two barks. Change it with `omarchy-shell desktop-dog barking on|silent|off`.
   It keeps quiet for notifications held back by Do Not Disturb, and while it's asleep or busy.
+- **The dock:** it hops on top when the dock comes out. The dock doesn't say when that is, so the
+  plugin checks the pointer five times a second, which costs roughly half a percent of one CPU core. Turn that off
+  with `omarchy-shell desktop-dog docking off`, and the dog walks in front of the dock instead.
 - Everything else: `omarchy-shell desktop-dog toggle|call|away|pet|fetch|bark|status`
 
 There is one dog. Calling it brings it to the screen you're on.
@@ -29,17 +32,20 @@ A hotkey to send it away or call it back, in `~/.config/hypr/bindings.lua`:
 
     o.bind("SUPER + ALT + D", "Desktop dog", "omarchy-shell desktop-dog toggle")
 
-A barking switch under Trigger > Toggle, in `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
+Barking and dock switches under Trigger > Toggle, in `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
 
     "trigger.toggle.dog-barking": {"icon":"󰩃","label":"Dog Barking"},
     "trigger.toggle.dog-barking.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isBarking) == on ]]","action":"omarchy-shell desktop-dog barking on"},
     "trigger.toggle.dog-barking.silent": {"icon":"󰩃","label":"Silent","checked":"[[ $(omarchy-shell desktop-dog isBarking) == silent ]]","action":"omarchy-shell desktop-dog barking silent"},
     "trigger.toggle.dog-barking.off": {"icon":"󰩃","label":"Off","checked":"[[ $(omarchy-shell desktop-dog isBarking) == off ]]","action":"omarchy-shell desktop-dog barking off"},
+    "trigger.toggle.dog-dock": {"icon":"󰩃","label":"Dog on Dock"},
+    "trigger.toggle.dog-dock.on": {"icon":"󰩃","label":"On","checked":"[[ $(omarchy-shell desktop-dog isDocking) == on ]]","action":"omarchy-shell desktop-dog docking on"},
+    "trigger.toggle.dog-dock.off": {"icon":"󰩃","label":"Off","checked":"[[ $(omarchy-shell desktop-dog isDocking) == off ]]","action":"omarchy-shell desktop-dog docking off"},
 
 ## Remove
 
     omarchy plugin remove io.github.mojeska.desktop-dog
-    rm -f ~/.local/state/omarchy/settings/desktop-dog-barking
+    rm -f ~/.local/state/omarchy/settings/desktop-dog-{barking,docking}
 
 Then take out any of the optional extras you added.
 

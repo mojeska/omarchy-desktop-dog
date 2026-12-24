@@ -96,7 +96,7 @@ Item {
   Timer { id: quiet; interval: 8000 }
 
   function env() {
-    return { width: win.width, height: win.height, away: idle.isIdle, still: Style.reduceMotion }
+    return { width: win.width, height: win.height, away: idle.isIdle, still: Style.reduceMotion, ledge: dock.ledge }
   }
 
   function show() {
@@ -121,7 +121,12 @@ Item {
 
   function tick() {
     if (win.width < Brain.DW || win.height < Brain.DH) return
-    if (!dog) dog = Brain.create(env())
+    // The window starts out small; wait for its real size to place the dog.
+    if (!dog && (!homeScreen || win.width !== homeScreen.width)) return
+    if (!dog) {
+      dog = Brain.create(env())
+      dog.dir = Math.random() < 0.5 ? -1 : 1
+    }
     var now = Date.now()
     // Capped, so a suspended laptop doesn't come back to one enormous step.
     var dt = Math.min(Math.max(0, now - last) / 1000, clock.interval * 2 / 1000)
@@ -155,6 +160,33 @@ Item {
     onTriggered: root.tick()
   }
 
+  // Whether it hops on the dock. Off, nothing keeps an eye on the pointer.
+  property bool docking: true
+
+  function setDocking(value) {
+    if (value !== "on" && value !== "off") return "Use on or off"
+    docking = value === "on"
+    savedDocking.setText(value + "\n")
+    return value
+  }
+
+  FileView {
+    id: savedDocking
+    path: root.omarchyState + "/settings/desktop-dog-docking"
+    blockLoading: true
+    printErrors: false
+    onLoaded: root.docking = text().trim() !== "off"
+  }
+
+  DockWatch {
+    id: dock
+    enabled: root.docking
+    screen: root.homeScreen
+    active: clock.running && !idle.isIdle
+    pointerTaken: hand.containsMouse
+    onLedgeChanged: if (clock.running) Qt.callLater(root.tick)
+  }
+
   // Before the screensaver's 150s, so the dog is seen dozing off.
   IdleMonitor {
     id: idle
@@ -179,9 +211,11 @@ Item {
     }
     function barking(value: string): string { return root.setBarking(value) }
     function isBarking(): string { return root.barking }
+    function docking(value: string): string { return root.setDocking(value) }
+    function isDocking(): string { return root.docking ? "on" : "off" }
     function status(): string {
       return JSON.stringify({ here: root.here, covered: root.covered, mode: root.dog ? root.dog.mode : null,
-        x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle, pointer: hand.containsMouse })
+        x: root.dogX, y: root.dogY, ball: root.ballOut, barking: root.barking, tick: clock.interval, idle: idle.isIdle, pointer: hand.containsMouse, docking: root.docking, dock: dock.ledge })
     }
   }
 
