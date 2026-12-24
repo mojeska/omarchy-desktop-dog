@@ -7,6 +7,8 @@ A little Brittany that lives on the bottom edge of the screen, as an Omarchy she
 - **Notifications** get two barks, unless Do Not Disturb is on, a window is fullscreen, or the
   dog is asleep or busy. Several at once get one answer. Change it under Omarchy menu > Trigger >
   Toggle > Dog Barking, or with `omarchy-shell desktop-dog barking on|silent|off`.
+- **Tricks:** now and then it plays dead, stands on its hind legs, chases its tail, jumps, or runs
+  and trips into a roll. Ask for one with `omarchy-shell desktop-dog trick dead|beg|spin|dash|jump`.
 - From a terminal: `omarchy-shell desktop-dog toggle|call|away|pet|fetch|bark|status`
 
 The bark is `assets/bark.wav` (made by `tools/make_bark.py`); replace it with any short WAV you like.

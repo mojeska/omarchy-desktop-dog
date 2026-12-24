@@ -6,6 +6,8 @@ from PIL import Image, ImageDraw
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 W, H = 40, 34
 PAD = 6  # extra room on the left, for the tail
+TOP = 8  # and above, for standing on hind legs
+FW, FH = W+PAD, H+TOP  # a finished frame
 # A Brittany: white coat, orange patches and ears, brown nose, stub tail.
 OUT, COAT, LIGHT, EAR, FAR = "#3b2415", "#fbf5ea", "#ffffff", "#b4561d", "#d8ccba"
 ORANGE, NOSE = "#dd7d33", "#7d4433"
@@ -15,35 +17,50 @@ FLOOR = H - 2  # last fill row; the outline goes one below
 
 class Frame:
     def __init__(self):
-        self.im = Image.new("RGBA", (W, H))
+        self.im = Image.new("RGBA", (W, FH))
         self.d = ImageDraw.Draw(self.im)
-        self.rear = Image.new("RGBA", (W+PAD, H))  # drawn behind the body
+        self.rear = Image.new("RGBA", (FW, FH))  # drawn behind the body
         self.behind = ImageDraw.Draw(self.rear)
+        self.top = TOP  # 0 when drawn to use the full height
         self.tag = None
         self.mouth = [35, 18]
 
     def outline(self):
-        self.rear.paste(self.im, (PAD, 0), self.im)
+        self.rear.paste(self.im, (PAD, self.top), self.im)
         self.im = self.rear
-        self.mouth = [self.mouth[0]+PAD, self.mouth[1]]
-        self.tag = [self.tag[0]+PAD, self.tag[1]]
+        self.mouth = [self.mouth[0]+PAD, self.mouth[1]+self.top]
+        self.tag = self.tag and [self.tag[0]+PAD, self.tag[1]+self.top]
         src = self.im.copy().load()
-        for y in range(H):
-            for x in range(W+PAD):
+        for y in range(FH):
+            for x in range(FW):
                 if src[x, y][3]:
                     continue
-                if any(0 <= x+a < W+PAD and 0 <= y+b < H and src[x+a, y+b][3]
+                if any(0 <= x+a < FW and 0 <= y+b < FH and src[x+a, y+b][3]
                        for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))):
                     self.im.putpixel((x, y), (0x3b, 0x24, 0x15, 255))
+        return self
+
+    def flipped(self, upside_down=False):
+        """A finished frame, mirrored or laid on its back."""
+        x0, y0, x1, y1 = self.im.getbbox()
+        if upside_down:
+            part = self.im.crop((0, y0, FW, y1)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            self.im = Image.new("RGBA", (FW, FH))
+            self.im.paste(part, (0, FH-(y1-y0)))
+            turn = lambda p, size: p and [p[0], FH-1-(p[1]-y0)-(size-1)]
+        else:
+            self.im = self.im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            turn = lambda p, size: p and [FW-1-p[0]-(size-1), p[1]]
+        self.tag, self.mouth = turn(self.tag, 2), turn(self.mouth, 1)
         return self
 
 
 def patch(f, box, colour=ORANGE):
     """Colour an ellipse, but only where there is already white coat."""
-    m = Image.new("1", (W, H))
+    m = Image.new("1", (W, FH))
     ImageDraw.Draw(m).ellipse(box, fill=1)
     coat = tuple(bytes.fromhex(COAT[1:])) + (255,)
-    for y in range(H):
+    for y in range(FH):
         for x in range(W):
             if m.getpixel((x, y)) and f.im.getpixel((x, y)) == coat:
                 f.d.point((x, y), fill=colour)
@@ -51,10 +68,10 @@ def patch(f, box, colour=ORANGE):
 
 def haunch(f, box, a, b):
     """The thigh line: a darker shade of whatever coat it crosses."""
-    m = Image.new("1", (W, H))
+    m = Image.new("1", (W, FH))
     ImageDraw.Draw(m).arc(box, a, b, fill=1)
     orange = tuple(bytes.fromhex(ORANGE[1:])) + (255,)
-    for y in range(H):
+    for y in range(FH):
         for x in range(W):
             if m.getpixel((x, y)):
                 f.d.point((x, y), fill=EAR if f.im.getpixel((x, y)) == orange else FAR)
@@ -83,6 +100,8 @@ def head(f, x, y, eye="open", mouth="closed", ear=0):
     if eye == "open":
         d.rectangle((x+7, y+4, x+8, y+6), fill=INK)
         d.point((x+8, y+4), fill="white")
+    elif eye == "dead":
+        d.point([(x+6, y+3), (x+8, y+3), (x+7, y+4), (x+6, y+5), (x+8, y+5)], fill=INK)
     elif eye == "happy":
         d.point([(x+6, y+5), (x+7, y+4), (x+8, y+4), (x+9, y+5)], fill=INK)
     else:
@@ -117,7 +136,7 @@ def tail(f, x, y, pose):
     for i in range(31):
         t = i/30
         sag = curl*math.sin(math.pi*t)
-        line.append((t, x+PAD+dx*t+nx*sag, y+dy*t+ny*sag))
+        line.append((t, x+PAD+dx*t+nx*sag, y+f.top+dy*t+ny*sag))
     for t, cx, cy in line:
         if 0.2 < t < 0.92:  # strands of two lengths give a ragged edge
             reach = (3.6 if int(t*10) % 2 else 2.4) * math.sin(math.pi*min(1, 0.15+t*0.85))**0.5
@@ -195,7 +214,137 @@ def run(i):
     return stand(i, -2 if i == 0 else 0, legs, mouth="pant", ear=[2, 0][i])
 
 
+def dead(twitch):
+    legs = [(-2, 3), (1, 4), (1, 3+twitch), (3, 5-twitch)]
+    return stand(1, 0, legs, hx=22, hy=15, eye="dead", mouth="pant").flipped(upside_down=True)
+
+
+def beg(paw):
+    """Up on the hind legs, front paws pedalling."""
+    f = Frame()
+    f.top, d, floor = 0, f.d, FLOOR+TOP
+    tail(f, 13, 34, 1)
+    d.line((22, 31, 24, floor-1), fill=FAR, width=3)
+    d.rectangle((23, floor-1, 27, floor), fill=FAR)
+    d.line((22, 21+paw, 28, 19+2*paw), fill=FAR, width=3)
+    d.polygon([(15, 14), (23, 14), (24, 30), (21, 35), (13, 35), (12, 28)], fill=COAT)
+    patch(f, (8, 25, 17, 37))
+    patch(f, (10, 12, 17, 23))
+    d.line((16, 33, 17, floor-1), fill=COAT, width=4)
+    d.rectangle((15, floor-1, 20, floor), fill=LIGHT)
+    d.line((21, 22, 27, 24-2*paw), fill=COAT, width=3)
+    d.rectangle((27, 23-2*paw, 28, 25-2*paw), fill=LIGHT)
+    collar(f, 15, 13)
+    head(f, 14, 2, mouth="pant", ear=paw)
+    return f.outline()
+
+
+def jump(kind):
+    if kind == "crouch":
+        return stand(3, 3, [(-1, 0), (0, 0), (0, 0), (1, 0)], hy=6)
+    return stand(0, -1, [(-4, 3), (-3, 4), (4, 4), (5, 5)], hy=3, eye="happy", mouth="pant", ear=2)
+
+
+def tuck(turn):
+    """Rolled up in a ball, turned clockwise by quarter turns."""
+    f = Frame()
+    d, cx, cy = f.d, 20, FLOOR-12
+    # Paws, an ear and the tail stick out, so it reads as a dog and not a ball.
+    d.line((cx-8, cy-7, cx-12, cy-11), fill=ORANGE, width=3)
+    d.rectangle((cx-13, cy-12, cx-12, cy-11), fill=LIGHT)
+    for x, y in ((cx+2, cy+12), (cx-5, cy+12)):
+        d.rectangle((x, y-2, x+3, y), fill=LIGHT)
+    d.rectangle((cx+10, cy+6, cx+13, cy+8), fill=LIGHT)
+    d.ellipse((cx-11, cy-10, cx+11, cy+10), fill=COAT)
+    patch(f, (cx-13, cy-12, cx-1, cy+2))
+    patch(f, (cx+1, cy-14, cx+10, cy-5))
+    d.line((cx-8, cy+9, cx+1, cy+10), fill=ORANGE, width=3)
+    d.rectangle((cx+1, cy+9, cx+3, cy+11), fill=LIGHT)
+    d.line((cx-3, cy+3, cx+4, cy+7), fill=FAR, width=3)
+    d.rectangle((cx+3, cy+6, cx+5, cy+8), fill=LIGHT)
+    head(f, cx-4, cy-7, eye="closed", mouth="open", ear=2)
+    box = (cx-14, cy-14, cx+15, cy+15)
+    part = f.im.crop(box).rotate(-90*turn)
+    f.im.paste((0, 0, 0, 0), box)
+    f.im.paste(part, box[:2])
+    return f.outline()
+
+
+def trip():
+    """Front paws gone from under it, rump in the air."""
+    f = Frame()
+    d = f.d
+    tail(f, 9, 14, 2)
+    leg(f, 10, 20, -3, 3, far=True)
+    d.polygon([(7, 12), (15, 11), (28, 22), (27, 31), (20, 30), (7, 22)], fill=COAT)
+    patch(f, (4, 9, 14, 20))
+    patch(f, (15, 13, 25, 24))
+    leg(f, 7, 20, -4, 2)
+    d.line((22, 30, 32, FLOOR-1), fill=COAT, width=3)
+    collar(f, 21, 27, 5)
+    head(f, 22, 18, eye="closed", mouth="open", ear=3)
+    return f.outline()
+
+
+def look_back():
+    """Head turned right round to eye its own tail."""
+    f = Frame()
+    tail(f, 9, 20, 2)
+    leg(f, 11, 23, 2, 0, far=True)
+    leg(f, 22, 23, -2, 1, far=True)
+    f.d.rounded_rectangle((7, 15, 26, 25), 5, fill=COAT)
+    patch(f, (4, 12, 13, 22))
+    patch(f, (17, 11, 26, 20))
+    leg(f, 7, 23, 1, 1)
+    leg(f, 19, 23, -1, 0)
+    other = Frame()
+    head(other, 10, 7, mouth="open", ear=1)
+    turned = other.im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)  # nose now at the left
+    f.im.paste(turned, (0, 0), turned)
+    f.d.rectangle((19, 18, 25, 19), fill=COLLAR)
+    f.tag = [21, 20]
+    return f.outline()
+
+
+def end_on(front):
+    """Halfway through a turn: seen from the front, or from behind."""
+    f = Frame()
+    d = f.d
+    for x in (13, 22):
+        d.rectangle((x+1, 22, x+3, FLOOR), fill=FAR)
+        d.rectangle((x, 24, x+3, FLOOR), fill=COAT)
+        d.rectangle((x, FLOOR-1, x+3, FLOOR), fill=LIGHT)
+    d.rounded_rectangle((12, 14, 26, 27), 5, fill=COAT)
+    if not front:
+        patch(f, (12, 12, 26, 23))
+    d.rounded_rectangle((13, 4, 25, 15), 4, fill=COAT)
+    patch(f, (9, 2, 17 if front else 20, 13))
+    patch(f, (21 if front else 18, 2, 29, 13))
+    for x in (10, 25):
+        d.rounded_rectangle((x, 5, x+3, 13), 1, fill=EAR)
+    if front:
+        d.rounded_rectangle((15, 9, 23, 15), 2, fill=LIGHT)
+        d.rectangle((18, 9, 20, 10), fill=NOSE)
+        d.rectangle((17, 13, 21, 14), fill=TONGUE)
+        for x in (15, 22):
+            d.rectangle((x, 6, x+1, 8), fill=INK)
+        d.rectangle((15, 16, 23, 17), fill=COLLAR)
+        f.tag = [18, 18]
+    else:
+        for i, w in enumerate((1, 2, 2, 3, 3, 3, 2, 1)):
+            d.rectangle((19-w, 21-i, 19+w, 21-i), fill=ORANGE if i < 5 else LIGHT)
+        d.line((16, 22, 16, 18), fill=OUT)
+        d.line((22, 22, 22, 18), fill=OUT)
+    return f.outline()
+
+
 ANIMS = {
+    "dead": [dead(0), dead(1)],
+    "beg": [beg(0), beg(1)],
+    "jump": [jump("crouch"), jump("air")],
+    "roll": [tuck(i) for i in range(4)],
+    "trip": [trip()],
+    "spin": [look_back(), end_on(True), look_back().flipped(), end_on(False)],
     "stand": [stand(), stand(eye="closed")],
     "wag": [stand(0), stand(1), stand(0), stand(2)],
     "sit": [sit(), sit(eye="closed")],
@@ -212,14 +361,13 @@ ANIMS = {
 }
 
 frames = [f for a in ANIMS.values() for f in a]
-W += PAD
-sheet = Image.new("RGBA", (W*len(frames), H))
+sheet = Image.new("RGBA", (FW*len(frames), FH))
 meta, n = {}, 0
 for name, fs in ANIMS.items():
     meta[name] = [{"i": n+k, "tag": f.tag, "mouth": f.mouth} for k, f in enumerate(fs)]
     n += len(fs)
 for i, f in enumerate(frames):
-    sheet.paste(f.im, (i*W, 0))
+    sheet.paste(f.im, (i*FW, 0))
 (ROOT/"assets").mkdir(exist_ok=True)
 sheet.save(ROOT/"assets/dog.png")
 
@@ -240,21 +388,21 @@ art("ball.png", [".####.", "#ggwg#", "#gwgg#", "#wggw#", "#ggwg#", ".####."],
     {"#": "#5d7a1e", "g": "#c8e04a", "w": "#f7ffd8"})
 (ROOT/"Frames.js").write_text(
     ".pragma library\n// Generated by tools/make_sprites.py\n"
-    f"var W = {W}, H = {H}, COUNT = {len(frames)}\nvar ANIMS = {json.dumps(meta)}\n")
+    f"var W = {FW}, H = {FH}, COUNT = {len(frames)}\nvar ANIMS = {json.dumps(meta)}\n")
 
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:  # contact sheet, for looking at
         s, cols = 5, 7
         rows = -(-len(frames)//cols)
-        c = Image.new("RGBA", (cols*W*s, rows*H*s), "#7b8ba0")
+        c = Image.new("RGBA", (cols*FW*s, rows*FH*s), "#7b8ba0")
         for i, f in enumerate(frames):
             im = f.im.copy()
             if f.tag:
                 x, y = f.tag
                 for a in (0, 1):
                     for b in (0, 1):
-                        im.putpixel((x+a, min(H-1, y+b)), (80, 220, 160, 255))
-            im = im.resize((W*s, H*s), 0)
-            c.paste(im, (i % cols*W*s, i//cols*H*s), im)
+                        im.putpixel((x+a, min(FH-1, y+b)), (80, 220, 160, 255))
+            im = im.resize((FW*s, FH*s), 0)
+            c.paste(im, (i % cols*FW*s, i//cols*FH*s), im)
         c.save(sys.argv[1])

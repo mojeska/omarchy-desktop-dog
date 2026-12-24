@@ -39,6 +39,7 @@ Item {
   property real dogX: 0
   property real dogY: 0
   property bool faceLeft: false
+  property bool tall: false
   property var frame: Frames.ANIMS.sit[0]
   property bool ballOut: false
   property real ballX: 0
@@ -103,7 +104,8 @@ Item {
     frame = Frames.ANIMS[pose.anim][pose.frame]
     woofing = pose.anim === "bark" && pose.frame === 1
     dogX = Math.round(dog.x)
-    dogY = Math.round(dog.y)
+    dogY = Math.round(dog.y - Brain.lift(dog))
+    tall = pose.anim === "beg"
     faceLeft = dog.dir < 0
     var b = dog.ball
     if (b) {
@@ -169,6 +171,11 @@ Item {
     function pet(): void { root.act(function(d) { Brain.pet(d) }) }
     function fetch(): void { root.act(function(d) { Brain.throwBall(d, root.env(), Math.random) }) }
     function bark(): void { root.bark() }
+    function trick(name: string): string {
+      var did = false
+      root.act(function(d) { did = Brain.trick(d, name, root.env(), Math.random) })
+      return did ? name : "Not now. Tricks: " + Object.keys(Brain.TRICKS).join(", ")
+    }
     function barking(value: string): string { return root.setBarking(value) }
     function isBarking(): string { return root.barking }
     function status(): string {
@@ -189,7 +196,7 @@ Item {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     // Only the dog takes clicks; everything else goes to what is underneath.
-    mask: Region { item: body }
+    mask: Region { item: hand }
 
     Item {
       id: body
@@ -222,7 +229,9 @@ Item {
 
       MouseArea {
         id: hand
-        anchors.fill: parent
+        // The top of the frame is empty except when it stands on its hind legs.
+        anchors { fill: parent; topMargin: root.tall ? 0 : headroom }
+        readonly property int headroom: 16
         cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
         property bool dragging: false
         property bool moved: false
@@ -230,7 +239,7 @@ Item {
         property point grip
 
         onPressed: function(mouse) {
-          grip = Qt.point(mouse.x, mouse.y)
+          grip = mapToItem(body, mouse.x, mouse.y)
           start = mapToItem(win.contentItem, mouse.x, mouse.y)
           moved = false
         }
@@ -260,7 +269,7 @@ Item {
       source: Qt.resolvedUrl("assets/woof.png")
       mirror: root.faceLeft
       x: root.dogX + (root.faceLeft ? -8 : Brain.DW + 2)
-      y: root.dogY + 12
+      y: root.dogY + 28
       width: 6
       height: 18
       smooth: false
@@ -281,7 +290,7 @@ Item {
       property real rise: 0
       source: Qt.resolvedUrl("assets/heart.png")
       x: root.dogX + (root.faceLeft ? 8 : Brain.DW - 8 - width)
-      y: root.dogY - 8 - rise
+      y: root.dogY + (root.tall ? -8 : 8) - rise
       width: 14
       height: 14
       smooth: false

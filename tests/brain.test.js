@@ -84,3 +84,45 @@ test("newest notification time: tolerates junk", () => {
   assert.equal(B.newest('[{"ts":5},{"ts":9.5},{"ts":7}]'), 9.5)
   for (const t of ["", "[]", "{}", "null", "[null]", '[{"ts":"x"}]', "[{\"ts\":"]) assert.equal(B.newest(t), 0, t)
 })
+const TRICKS = ["dead", "beg", "spin", "dash", "jump"]
+test("does every trick by itself now and then, always on screen", () => {
+  const d = B.create(env()), seen = new Set(); let tricks = 0, total = 0
+  for (let t = 0; t < 4 * 3600;) {
+    const dt = B.interval(d, env()) / 1000; const m = d.mode; seen.add(m); total += dt
+    if ([...TRICKS, "roll", "trip"].includes(m)) tricks += dt
+    B.step(d, dt, env(), tricks_rng); t += dt
+    assert.ok(d.x >= 0 && d.x <= 1280 - B.DW)
+  }
+  for (const m of [...TRICKS, "trip", "roll"]) assert.ok(seen.has(m), m)
+  assert.ok(tricks / total < 0.15, "too showy: " + tricks / total)
+})
+const tricks_rng = rng(11)
+for (const x of [0, 5, 600, 1188]) test("runs, trips, rolls and gets up, from x=" + x, () => {
+  const d = B.create(env()); d.x = x; assert.equal(B.trick(d, "dash", env(), rng(3)), true)
+  const order = []; let at = {}
+  run(d, env(), 7, rng(3), d => { if (order.at(-1) !== d.mode) { order.push(d.mode); at[d.mode] = d.x }; assert.ok(d.x >= 0 && d.x <= 1280 - B.DW) })
+  assert.deepEqual(order.slice(0, 4), ["dash", "trip", "roll", "wag"]); assert.ok(Math.abs(at.wag - x) > 150, "went " + (at.wag - x))
+})
+test("jumping leaves the ground and lands again", () => {
+  const d = B.create(env()); B.trick(d, "jump", env(), rng(3)); let top = 0
+  run(d, env(), 3, rng(3), d => { const h = B.lift(d); assert.ok(h >= 0); top = Math.max(top, h) })
+  assert.ok(top > 30 && top < 90); assert.equal(B.lift(d), 0)
+})
+test("every trick ends by itself, and petting ends it early", () => {
+  for (const m of TRICKS) {
+    const d = B.create(env()); B.trick(d, m, env(), rng(3)); run(d, env(), 10, () => 0.99); assert.ok(!TRICKS.includes(d.mode), m)
+    const e = B.create(env()); B.trick(e, m, env(), rng(3)); B.pet(e); assert.equal(e.mode, "happy")
+  }
+})
+test("refuses unknown tricks, and tricks while busy, away or with animations off", () => {
+  const d = B.create(env()); assert.equal(B.trick(d, "fly", env(), rng(3)), false)
+  assert.equal(B.trick(d, "jump", env({ away: true }), rng(3)), false)
+  assert.equal(B.trick(d, "jump", env({ still: true }), rng(3)), false)
+  B.grab(d); assert.equal(B.trick(d, "jump", env(), rng(3)), false)
+})
+test("every pose exists in the sprite sheet", () => {
+  const c = vm.createContext({}); vm.runInContext(fs.readFileSync(__dirname + "/../Frames.js", "utf8").replace(".pragma library", ""), c)
+  assert.equal(c.W * B.SCALE, B.DW); assert.equal(c.H * B.SCALE, B.DH)
+  for (const mode of ["held","fall","chase","fetch","walk","wag","sniff","scratch","yawn","sleep","happy","bark","sit","stand","trip","roll",...TRICKS])
+    for (let age = 0; age < 12; age += 0.05) { const p = B.pose({ mode, age, left: 12 - age }); assert.ok(c.ANIMS[p.anim] && c.ANIMS[p.anim][p.frame], mode + JSON.stringify(p)) }
+})

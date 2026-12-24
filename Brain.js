@@ -2,8 +2,11 @@
 // The dog's behaviour. No QML in here, so it can be tested with node.
 // x, y are the sprite's top left corner in logical pixels.
 
-var SCALE = 2, DW = 92, DH = 68, BALL = 12
+var SCALE = 2, DW = 92, DH = 84, BALL = 12
 var GRAVITY = 1800, WALK = 38, RUN = 210
+var ROLL = 1.1, HOP = 0.8
+// How long each trick lasts, in seconds. A dash ends when it trips.
+var TRICKS = { dead: 5.5, beg: 3.2, spin: 2.7, dash: 60, jump: HOP * 3 }
 
 function floorY(env) { return Math.max(0, env.height - DH) }
 function maxX(env) { return Math.max(0, env.width - DW) }
@@ -22,9 +25,11 @@ function busy(d) {
 
 // How long the view may wait before the next step, in ms.
 function interval(d, env) {
-  if (d.ball || d.mode === "walk" || busy(d)) return 33
+  if (d.ball || d.mode === "walk" || d.mode === "dash" || d.mode === "roll" || d.mode === "jump" || busy(d)) return 33
   if (d.mode === "happy" || d.mode === "scratch") return 130
   if (d.mode === "bark") return 60
+  if (d.mode === "spin" || d.mode === "trip") return 100
+  if (d.mode === "beg" || d.mode === "dead") return 150
   if (d.mode === "sleep") return 1200
   return 250
 }
@@ -34,16 +39,38 @@ function choose(d, env, rand) {
   var r = rand()
   // Something small, then a long rest, so it never fidgets for long.
   if (!rest) return set(d, r < 0.65 ? "sit" : "stand", 8 + rand() * 25)
-  if (r < 0.40 && !env.still) {
+  if (r < 0.36 && !env.still) {
     var reach = (rand() - 0.5) * 900
     d.target = clamp(d.x + reach, 0, maxX(env))
     d.dir = d.target < d.x ? -1 : 1
     return set(d, "walk", 60)
   }
-  if (r < 0.58) return set(d, "wag", 2 + rand() * 2)
-  if (r < 0.74) return set(d, "sniff", 2 + rand() * 3)
-  if (r < 0.86) return set(d, "scratch", 1.5 + rand() * 1.5)
+  if (r < 0.52) return set(d, "wag", 2 + rand() * 2)
+  if (r < 0.65) return set(d, "sniff", 2 + rand() * 3)
+  if (r < 0.76) return set(d, "scratch", 1.5 + rand() * 1.5)
+  if (r > 0.86) {
+    var names = Object.keys(TRICKS)
+    if (trick(d, names[Math.floor(rand() * names.length) % names.length], env, rand)) return
+  }
   set(d, "yawn", 1.6)
+}
+
+function trick(d, name, env, rand) {
+  if (!TRICKS.hasOwnProperty(name) || env.still || env.away || busy(d) || d.ball) return false
+  if (name === "dash") {
+    // Off towards the roomier side, leaving space to roll.
+    d.dir = d.x < maxX(env) / 2 ? 1 : -1
+    d.target = clamp(d.x + d.dir * (220 + rand() * 200), 0, maxX(env))
+  }
+  set(d, name, TRICKS[name])
+  return true
+}
+
+// How far off the ground a jump has it, in pixels: a crouch, a leap, a landing.
+function lift(d) {
+  if (d.mode !== "jump") return 0
+  var t = (d.age % HOP - 0.2) / 0.45
+  return t > 0 && t < 1 ? 4 * t * (1 - t) * 52 : 0
 }
 
 function runTo(d, tx, speed, dt) {
@@ -106,6 +133,20 @@ function step(d, dt, env, rand) {
     return
   }
   if (d.mode === "sleep") return set(d, "wag", 3)
+  if (d.mode === "dash") {
+    if (runTo(d, clamp(d.target, 0, maxX(env)), RUN, dt)) set(d, "trip", 0.3)
+    return
+  }
+  if (d.mode === "trip") {
+    d.x = clamp(d.x + d.dir * 90 * dt, 0, maxX(env))
+    if (d.left <= 0) set(d, "roll", ROLL)
+    return
+  }
+  if (d.mode === "roll") {
+    d.x = clamp(d.x + d.dir * 170 * Math.max(0, d.left / ROLL) * dt, 0, maxX(env))
+    if (d.left <= 0) set(d, "wag", 2)
+    return
+  }
   if (d.mode === "walk") {
     if (env.still || runTo(d, clamp(d.target, 0, maxX(env)), WALK, dt)) choose(d, env, rand)
     return
@@ -164,6 +205,18 @@ function pose(d) {
   case "yawn": return f("yawn", 1.5, 2)
   case "sleep": return f("sleep", 0.8, 2)
   case "happy": return f("happy", 7.5, 2)
+  case "beg": return f("beg", 4, 2)
+  case "spin": return f("spin", 9, 4)
+  case "dash": return f("run", 8, 2)
+  case "trip": return { anim: "trip", frame: 0 }
+  // Fast at first, then slowing to a stop the right way up.
+  case "roll": return { anim: "roll", frame: Math.floor(8 * (1 - Math.pow(clamp(d.left / ROLL, 0, 1), 2))) % 4 }
+  case "jump": return { anim: "jump", frame: lift(d) > 0 ? 1 : 0 }
+  // Rolls over, lies there with the odd twitch, rolls back.
+  case "dead":
+    if (d.age < 0.3) return { anim: "roll", frame: 1 }
+    if (d.left < 0.3) return { anim: "roll", frame: 3 }
+    return { anim: "dead", frame: d.age % 1.9 > 1.6 ? 1 : 0 }
   case "bark": return { anim: "bark", frame: d.age < 1 && d.age % 0.5 < 0.25 ? 1 : 0 }
   case "held": return f("held", 4, 2)
   case "fall": return { anim: "held", frame: 0 }
